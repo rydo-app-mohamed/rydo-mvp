@@ -4,11 +4,11 @@
 <body class="dark"><header><span>رايدو - سواق</span><span id="who"></span></header>
 <div id="login" hidden><main><div class="card"><b>تسجيل سواق جديد</b><input id="name" placeholder="الاسم"><input id="phone" placeholder="رقم الموبايل" inputmode="numeric"><input id="car" placeholder="نوع وموديل العربية"><input id="plate" placeholder="رقم اللوحة"><button onclick="login('driver',()=>({car:$('#car').value,plate:$('#plate').value}))">دخول</button></div></main></div>
 <div id="app" hidden><div id="map"></div><main><div id="panel"></div></main></div>
-<script src="common.js"></script><script>
+<script>const ROLE='driver';</script><script src="common.js"></script><script>
 let map, me, cur = null, myMk = null, rideMk = [], pos = null;
 async function init() {
   if (!TOKEN) return $('#login').hidden = false;
-  try { me = await api('/api/me'); $('#who').textContent = me.name; } catch { localStorage.removeItem('rydo_token'); TOKEN = null; return $('#login').hidden = false; }
+  try { me = await api('/api/me'); if (me.role !== 'driver') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
   $('#app').hidden = false; map = mkMap('map');
   if (navigator.geolocation) navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lng: p.coords.longitude }; if (me.online) api('/api/driver/location', 'POST', pos).catch(() => {});
     if (myMk) myMk.setLatLng([pos.lat, pos.lng]); else { myMk = L.circleMarker([pos.lat, pos.lng], { radius: 9 }).addTo(map); map.setView([pos.lat, pos.lng], 14); } }, () => {}, { enableHighAccuracy: true });
