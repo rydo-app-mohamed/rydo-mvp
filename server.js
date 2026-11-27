@@ -12,17 +12,17 @@ if (!Object.keys(db.users).length && process.env.SEED_DEMO !== '0') {
   const now = Date.now(), px = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const rid = id(), did = id();
   db.users[rid] = { id: rid, phone: '01000000000', name: 'راكب ديمو', role: 'rider', token: id() + id(), approved: true, online: false, wallet: 0, tx: [] };
-  db.users[did] = { id: did, phone: '01000000001', name: 'كابتن ديمو', role: 'driver', token: id() + id(), approved: true, online: false, car: 'لانسر', plate: 'ف ي م 123', color: 'أبيض', vehicleType: 'car', wallet: 170, tx: [{ t: now, amount: 200, note: 'رصيد تجريبي' }, { t: now, amount: -30, note: 'عمولة رايدو ١٥٪ (ديمو)' }], rejected: false, ratingSum: 9, ratingCount: 2 };
+  db.users[did] = { id: did, phone: '01000000001', name: 'كابتن ديمو', role: 'driver', token: id() + id(), approved: true, online: false, car: 'لانسر', plate: 'ف ي م 123', color: 'أبيض', vehicleType: 'car', wallet: 170, tx: [{ t: now, amount: 200, note: 'رصيد تجريبي' }, { t: now, amount: -30, note: 'عمولة رايدو ١٠٪ (ديمو)' }], rejected: false, ratingSum: 9, ratingCount: 2 };
   db.docs[did] = { idFront: px, idBack: px, license: px };
-  [['ديمو: وسط البلد', 4, 40], ['ديمو: قارون', 0, 120]].forEach(([t, km, fare], i) => { const r = id(); db.rides[r] = { id: r, riderId: rid, riderName: 'راكب ديمو', riderPhone: '01000000000', from: { lat: 29.3084, lng: 30.8428 }, to: { lat: 29.33, lng: 30.86 }, fromText: '', toText: t, km, vehicleType: 'car', fare, fareBefore: fare, discount: 0, payment: 'cash', status: 'completed', driverId: did, commission: fare * 0.15, rating: 5, created: now - 3600000 * (i + 2), done: now - 3600000 * (i + 2) }; });
+  [['ديمو: وسط البلد', 4, 40], ['ديمو: قارون', 0, 120]].forEach(([t, km, fare], i) => { const r = id(); db.rides[r] = { id: r, riderId: rid, riderName: 'راكب ديمو', riderPhone: '01000000000', from: { lat: 29.3084, lng: 30.8428 }, to: { lat: 29.33, lng: 30.86 }, fromText: '', toText: t, km, vehicleType: 'car', fare, fareBefore: fare, discount: 0, payment: 'cash', status: 'completed', driverId: did, commission: fare * 0.1, rating: 5, created: now - 3600000 * (i + 2), done: now - 3600000 * (i + 2) }; });
   try { save(); } catch {}
 }
-const PRICE = { car: { base: 12, perKm: 3.5, min: 22 }, moto: { base: 6, perKm: 2, min: 12 } }; // EGP, from the owner's spec; real road distance is ~1.3x straight line
+const PRICE = { car: { base: 12, perKm: 4, min: 22 }, moto: { base: 6, perKm: 2, min: 12 } }; // EGP, from the owner's spec; real road distance is ~1.3x straight line
 const PLACES = { // fixed-price trips (car). Coordinates are approximate, check before launch.
-  qarun: { name: 'قارون', label: 'قارون (ذهاب فقط)', lat: 29.4667, lng: 30.6167, fare: 110 },
-  rayan: { name: 'وادي الريان', label: 'وادي الريان (ذهاب فقط)', lat: 29.2, lng: 30.4, fare: 200 },
-  rayan_rt: { name: 'وادي الريان', label: 'وادي الريان (ذهاب وعودة مع انتظار ساعة)', lat: 29.2, lng: 30.4, fare: 300 } };
-const COMMISSION = 0.15, MIN_WALLET = 20, START_WALLET = 200; // simulated bookkeeping only, no real money
+  qarun: { name: 'قارون', label: 'قارون (ذهاب فقط)', lat: 29.4667, lng: 30.6167, fare: 150 },
+  rayan: { name: 'وادي الريان', label: 'وادي الريان (ذهاب فقط)', lat: 29.2, lng: 30.4, fare: 350 },
+  rayan_rt: { name: 'وادي الريان', label: 'وادي الريان (ذهاب وعودة مع انتظار ساعة)', lat: 29.2, lng: 30.4, fare: 450 } };
+const COMMISSION = 0.10, MIN_WALLET = 20, START_WALLET = 200; // simulated bookkeeping only, no real money
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const VT = ['car', 'moto'];
 const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
@@ -132,7 +132,7 @@ async function action(req, res, url) {
       else if (r.driverId !== u.id) return send(res, 403, {});
       else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
       else if (a === 'start' && r.status === 'arrived') r.status = 'started';
-      else if (a === 'complete' && r.status === 'started') { r.status = 'completed'; r.done = Date.now(); r.commission = Math.round(r.fare * COMMISSION * 100) / 100; u.wallet = Math.round(((u.wallet || 0) - r.commission) * 100) / 100; (u.tx = u.tx || []).push({ t: Date.now(), amount: -r.commission, note: 'عمولة رايدو ١٥٪' }); }
+      else if (a === 'complete' && r.status === 'started') { r.status = 'completed'; r.done = Date.now(); r.commission = Math.round(r.fare * COMMISSION * 100) / 100; u.wallet = Math.round(((u.wallet || 0) - r.commission) * 100) / 100; (u.tx = u.tx || []).push({ t: Date.now(), amount: -r.commission, note: 'عمولة رايدو ١٠٪' }); }
       else return send(res, 409, { error: 'حالة غير صالحة' });
     }
     save(); return send(res, 200, withDriver(r));
