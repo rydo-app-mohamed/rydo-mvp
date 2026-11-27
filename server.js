@@ -36,7 +36,7 @@ const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'applic
 const body = req => new Promise(r => { let s = ''; req.on('data', c => { s += c; if (s.length > 6e6) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch { r({}); } }); });
 const auth = req => { const t = (req.headers.authorization || '').replace('Bearer ', ''); return Object.values(db.users).find(u => u.token === t); };
 const ADMIN_KEY = process.env.ADMIN_KEY || 'rydo-admin';
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const routes = {
   'POST /api/otp/send': async (req, res) => { const b = await body(req); if (!/^01\d{9}$/.test(b.phone || '')) return send(res, 400, { error: 'رقم الموبايل غير صحيح' }); send(res, 200, { sent: true, demo: true, demo_code: OTP_CODE }); },
