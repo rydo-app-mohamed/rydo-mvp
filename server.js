@@ -1,0 +1,102 @@
+// Rydo MVP backend - zero dependencies. Run: node server.js
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const PORT = process.env.PORT || 3000;
+const DB = path.join(__dirname, 'data.json');
+let db = { users: {}, rides: {} };
+try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
+const save = () => fs.writeFileSync(DB, JSON.stringify(db));
+const id = () => crypto.randomBytes(6).toString('hex');
+const PRICE = { base: 10, perKm: 5, min: 15 }; // EGP, adjust after field survey
+const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
+  const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
+  const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h)); };
+const fare = d => Math.max(PRICE.min, Math.round(PRICE.base + PRICE.perKm * d * 1.3));
+const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
+const body = req => new Promise(r => { let s = ''; req.on('data', c => s += c); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch { r({}); } }); });
+const auth = req => { const t = (req.headers.authorization || '').replace('Bearer ', ''); return Object.values(db.users).find(u => u.token === t); };
+const ADMIN_KEY = process.env.ADMIN_KEY || 'rydo-admin';
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
+
+const routes = {
+  'POST /api/register': async (req, res) => {
+    const b = await body(req);
+    if (!b.phone || !b.name || !['rider', 'driver'].includes(b.role)) return send(res, 400, { error: 'بيانات ناقصة' });
+    let u = Object.values(db.users).find(x => x.phone === b.phone && x.role === b.role);
+    if (!u) { u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider', online: false, car: b.car || '', plate: b.plate || '' }; db.users[u.id] = u; }
+    save(); send(res, 200, { token: u.token, user: pub(u) });
+  },
+  'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
+  'POST /api/estimate': async (req, res) => { const b = await body(req); const d = km(b.from, b.to); send(res, 200, { km: +d.toFixed(1), fare: fare(d) }); },
+  'POST /api/rides': async (req, res) => {
+    const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
+    const b = await body(req);
+    if (Object.values(db.rides).some(r => r.riderId === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'عندك رحلة شغالة' });
+    const d = km(b.from, b.to);
+    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to: b.to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), fare: fare(d), status: 'requested', driverId: null, created: Date.now() };
+    db.rides[r.id] = r; save(); send(res, 200, r);
+  },
+  'GET /api/rides/current': async (req, res) => {
+    const u = auth(req); if (!u) return send(res, 401, {});
+    const r = Object.values(db.rides).filter(x => (u.role === 'rider' ? x.riderId : x.driverId) === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(x.status)).pop();
+    send(res, 200, r ? withDriver(r) : null);
+  },
+  'GET /api/rides/open': async (req, res) => {
+    const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
+    if (!u.approved) return send(res, 403, { error: 'حسابك لسه مستني موافقة الإدارة' });
+    const url = new URL(req.url, 'http://x'); const near = u.loc;
+    const list = Object.values(db.rides).filter(r => r.status === 'requested' && Date.now() - r.created < 10 * 60000)
+      .map(r => ({ ...r, away: near ? +km(near, r.from).toFixed(1) : null })).sort((a, b) => (a.away ?? 0) - (b.away ?? 0));
+    send(res, 200, list);
+  },
+  'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.online = !!b.online; save(); send(res, 200, pub(u)); },
+  'POST /api/driver/location': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.loc = { lat: b.lat, lng: b.lng, t: Date.now() }; send(res, 200, { ok: true }); },
+  'GET /api/admin/data': async (req, res) => {
+    if (req.headers['x-admin-key'] !== ADMIN_KEY) return send(res, 401, {});
+    const rides = Object.values(db.rides);
+    send(res, 200, { drivers: Object.values(db.users).filter(u => u.role === 'driver').map(pub), riders: Object.values(db.users).filter(u => u.role === 'rider').length,
+      rides: rides.slice(-50).reverse(), stats: { total: rides.length, done: rides.filter(r => r.status === 'completed').length, revenue: rides.filter(r => r.status === 'completed').reduce((s, r) => s + r.fare, 0) } });
+  },
+};
+const pub = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, loc: u.loc });
+const withDriver = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { name: d.name, phone: d.phone, car: d.car, plate: d.plate, loc: d.loc } : null }; };
+
+async function action(req, res, url) {
+  let m;
+  if ((m = url.match(/^\/api\/rides\/(\w+)\/(accept|arrived|start|complete|cancel)$/)) && req.method === 'POST') {
+    const u = auth(req); const r = db.rides[m[1]]; if (!u || !r) return send(res, 404, {});
+    const a = m[2];
+    if (a === 'cancel') { if (u.id !== r.riderId && u.id !== r.driverId) return send(res, 403, {}); if (['completed', 'cancelled'].includes(r.status)) return send(res, 409, {}); r.status = 'cancelled'; }
+    else {
+      if (u.role !== 'driver' || !u.approved) return send(res, 403, { error: 'غير مسموح' });
+      if (a === 'accept') { if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); r.status = 'accepted'; r.driverId = u.id; }
+      else if (r.driverId !== u.id) return send(res, 403, {});
+      else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
+      else if (a === 'start' && r.status === 'arrived') r.status = 'started';
+      else if (a === 'complete' && r.status === 'started') r.status = 'completed';
+      else return send(res, 409, { error: 'حالة غير صالحة' });
+    }
+    save(); return send(res, 200, withDriver(r));
+  }
+  if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/(approve|block)$/)) && req.method === 'POST') {
+    if (req.headers['x-admin-key'] !== ADMIN_KEY) return send(res, 401, {});
+    const d = db.users[m[1]]; if (!d) return send(res, 404, {}); d.approved = m[2] === 'approve'; if (!d.approved) d.online = false; save(); return send(res, 200, pub(d));
+  }
+  return false;
+}
+
+http.createServer(async (req, res) => {
+  const url = req.url.split('?')[0];
+  try {
+    if (url.startsWith('/api/')) {
+      const h = routes[req.method + ' ' + url];
+      if (h) return await h(req, res);
+      if ((await action(req, res, url)) !== false) return;
+      return send(res, 404, { error: 'not found' });
+    }
+    let f = url === '/' ? '/index.html' : url; if (f.endsWith('/')) f += 'index.html';
+    const p = path.join(__dirname, 'public', path.normalize(f).replace(/^(\.\.[/\\])+/, ''));
+    if (!p.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end('404'); }
+    res.writeHead(200, { 'Content-Type': mime[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res);
+  } catch (e) { console.error(e); send(res, 500, { error: 'server' }); }
+}).listen(PORT, () => console.log('Rydo running on http://localhost:' + PORT));
