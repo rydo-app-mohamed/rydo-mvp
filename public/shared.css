@@ -33,3 +33,5 @@ body.has-tabs main{padding-bottom:80px}
 .stars span{font-size:34px;color:#ccc}.stars span.on{color:#e0a800}
 .sos{background:#c0392b}.kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee}
 textarea{width:100%;padding:12px;border:1.5px solid #d8d2c0;border-radius:14px;font-size:16px;font-family:inherit;margin-top:6px;background:var(--c2)}
+
+#fx .chip{min-width:100%;font-size:15px;padding:9px 6px}.testbar{background:#e0a800;color:#2b2f33;text-align:center;font-weight:800;padding:6px;font-size:13px}
