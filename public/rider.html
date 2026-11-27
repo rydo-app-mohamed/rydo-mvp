@@ -1,0 +1,40 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - راكب</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<header><span>رايدو</span><span id="who"></span></header>
+<div id="login" hidden><main><div class="card"><b>أهلاً بيك في رايدو</b><input id="name" placeholder="الاسم"><input id="phone" placeholder="رقم الموبايل" inputmode="numeric"><button onclick="login('rider')">دخول</button></div></main></div>
+<div id="app" hidden><div id="map"></div><main><div id="panel"></div></main></div>
+<script src="common.js"></script><script>
+let map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null;
+async function init() {
+  if (!TOKEN) return $('#login').hidden = false;
+  try { const me = await api('/api/me'); $('#who').textContent = me.name; } catch { localStorage.removeItem('rydo_token'); TOKEN = null; return $('#login').hidden = false; }
+  $('#app').hidden = false; map = mkMap('map');
+  navigator.geolocation && navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 15));
+  map.on('click', e => { if (cur) return; pin[step] = { lat: e.latlng.lat, lng: e.latlng.lng };
+    if (mk[step]) mk[step].setLatLng(e.latlng); else mk[step] = L.marker(e.latlng).addTo(map).bindTooltip(step === 'from' ? 'من' : 'إلى', { permanent: true });
+    if (step === 'from') step = 'to'; render(); });
+  poll(); setInterval(poll, 3000); render();
+}
+async function poll() { try { cur = await api('/api/rides/current'); } catch {} if (!cur && last && last.status !== 'completed' && last.status !== 'cancelled') {} last = cur || last; render(); }
+async function render() {
+  const p = $('#panel');
+  if (cur) {
+    let h = `<div class="card"><b>${ST[cur.status]}</b><br>المسافة ${cur.km} كم - الأجرة ${cur.fare} جنيه`;
+    if (cur.driver) h += `<br>السواق: ${cur.driver.name} - ${cur.driver.car} ${cur.driver.plate}<br><a href="tel:${cur.driver.phone}">${cur.driver.phone}</a>`;
+    h += `</div><button class="red" onclick="cancel()">إلغاء الرحلة</button>`; p.innerHTML = h;
+    if (cur.driver && cur.driver.loc) { const ll = [cur.driver.loc.lat, cur.driver.loc.lng]; if (drvMk) drvMk.setLatLng(ll); else drvMk = L.circleMarker(ll, { radius: 10, color: '#2b2f33', fillColor: '#3f8f6b', fillOpacity: 1 }).addTo(map).bindTooltip('السواق', { permanent: true }); }
+    return;
+  }
+  if (drvMk) { map.removeLayer(drvMk); drvMk = null; }
+  let msg = last && last.status === 'completed' ? '<div class="card">الرحلة خلصت. شكراً ليك!</div>' : last && last.status === 'cancelled' ? '<div class="card">الرحلة اتلغت.</div>' : '';
+  if (!pin.from) return p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد مكان الركوب</div>';
+  if (!pin.to) return p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد وجهتك</div>';
+  const e = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.to }) }).then(r => r.json());
+  p.innerHTML = msg + `<div class="card">المسافة ${e.km} كم<br>الأجرة التقريبية <b>${e.fare} جنيه</b></div><button onclick="request()">اطلب رحلة</button><button class="sec" onclick="resetPins()">تحديد من جديد</button>`;
+}
+function resetPins() { Object.values(mk).forEach(m => map.removeLayer(m)); mk = {}; pin = {}; step = 'from'; last = null; render(); }
+async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to }); last = null; poll(); } catch (e) { alert(e.message); } }
+async function cancel() { await api(`/api/rides/${cur.id}/cancel`, 'POST'); resetPins(); poll(); }
+init();
+</script></html>
