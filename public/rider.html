@@ -4,11 +4,11 @@
 <header><span>رايدو</span><span id="who"></span></header>
 <div id="login" hidden><main><div class="card"><b>أهلاً بيك في رايدو</b><input id="name" placeholder="الاسم"><input id="phone" placeholder="رقم الموبايل" inputmode="numeric"><button onclick="login('rider')">دخول</button></div></main></div>
 <div id="app" hidden><div id="map"></div><main><div id="panel"></div></main></div>
-<script src="common.js"></script><script>
+<script>const ROLE='rider';</script><script src="common.js"></script><script>
 let map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null;
 async function init() {
   if (!TOKEN) return $('#login').hidden = false;
-  try { const me = await api('/api/me'); $('#who').textContent = me.name; } catch { localStorage.removeItem('rydo_token'); TOKEN = null; return $('#login').hidden = false; }
+  try { const me = await api('/api/me'); if (me.role !== 'rider') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
   $('#app').hidden = false; map = mkMap('map');
   navigator.geolocation && navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 15));
   map.on('click', e => { if (cur) return; pin[step] = { lat: e.latlng.lat, lng: e.latlng.lng };
@@ -16,7 +16,7 @@ async function init() {
     if (step === 'from') step = 'to'; render(); });
   poll(); setInterval(poll, 3000); render();
 }
-async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem('rydo_token'); location.reload(); return; } } if (!cur && last && last.status !== 'completed' && last.status !== 'cancelled') {} last = cur || last; render(); }
+async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem(TK); location.reload(); return; } } if (!cur && last && last.status !== 'completed' && last.status !== 'cancelled') {} last = cur || last; render(); }
 async function render() {
   const p = $('#panel');
   if (cur) {
