@@ -79,7 +79,7 @@ const routes = {
       discount = Math.min(c.discount, f); coupon = code;
     }
     const pm = b.payment === 'vodafone' ? 'vodafone' : 'cash';
-    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: fx ? fx.name : (b.toText || ''), km: +d.toFixed(1), vehicleType: vtype, fixed: b.fixed || '', fareBefore: f, discount, coupon, fare: f - discount, payment: pm, status: 'requested', driverId: null, created: Date.now() };
+    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: fx ? fx.name : (b.toText || ''), km: +d.toFixed(1), vehicleType: vtype, fixed: b.fixed || '', fareBefore: f, discount, coupon, fare: f - discount, payment: pm, status: 'requested', share: id() + id(), driverId: null, created: Date.now() };
     if (coupon) u.used.push(coupon);
     db.rides[r.id] = r; save(); send(res, 200, r);
   },
@@ -99,7 +99,7 @@ const routes = {
   },
   'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.online = !!b.online; save(); send(res, 200, pub(u)); },
   'POST /api/driver/location': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.loc = { lat: b.lat, lng: b.lng, t: Date.now() }; send(res, 200, { ok: true }); },
-  'GET /api/rides/history': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, Object.values(db.rides).filter(x => (u.role === 'rider' ? x.riderId : x.driverId) === u.id && ['completed', 'cancelled'].includes(x.status)).slice(-30).reverse()); },
+  'GET /api/rides/history': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, Object.values(db.rides).filter(x => (u.role === 'rider' ? x.riderId : x.driverId) === u.id && ['completed', 'cancelled'].includes(x.status)).slice(-30).reverse().map(withDriver)); },
   'GET /api/driver/summary': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
     const t0 = day0(), mine = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'completed' && (x.done || 0) >= t0);
@@ -116,10 +116,12 @@ const routes = {
   },
 };
 const pub = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: u.wallet, rejected: u.rejected, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
-const withDriver = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
+const wd0 = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
+const withDriver = r => { const o = wd0(r); if (o.driver && o.driver.loc && ['accepted', 'arrived', 'started'].includes(o.status)) { const d = km(o.driver.loc, o.status === 'started' ? o.to : o.from) * 1.3; o.awayKm = +d.toFixed(1); o.etaMin = Math.max(1, Math.round(d / 30 * 60)); } return o; }; // ETA is a rough estimate: straight line x1.3 at 30 km/h
 
 async function action(req, res, url) {
   let m;
+  if ((m = url.match(/^\/api\/track\/(\w+)$/)) && req.method === 'GET') { const r = Object.values(db.rides).find(x => x.share === m[1]); if (!r) return send(res, 404, { error: 'اللينك مش صحيح' }); const w = withDriver(r); return send(res, 200, { status: w.status, from: w.from, to: w.to, toText: w.toText, etaMin: w.etaMin, awayKm: w.awayKm, driver: w.driver ? { name: w.driver.name.split(' ')[0], car: w.driver.car, color: w.driver.color, plate: w.driver.plate, loc: w.driver.loc } : null }); }
   if ((m = url.match(/^\/api\/rides\/(\w+)\/(accept|arrived|start|complete|cancel)$/)) && req.method === 'POST') {
     const u = auth(req); const r = db.rides[m[1]]; if (!u || !r) return send(res, 404, {});
     const a = m[2];
