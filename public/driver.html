@@ -17,7 +17,7 @@
 <label>نوع المركبة</label><div class="chips"><div class="chip on" id="vt_car" onclick="setVt('car')">ملاكي</div><div class="chip" id="vt_moto" onclick="setVt('moto')">موتوسيكل</div></div>
 <p class="hint" id="saved"></p>
 <button onclick="submitCaptain()">أرسل طلب الانضمام</button><p class="hint">عندك حساب؟ كمل بنفس الرقم والكود.</p></div><a href="index.html" class="hint">رجوع</a></main></div>
-<div id="app" hidden><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
+<div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_req" onclick="setTab('req')">الطلبات</div><div id="tb_earn" onclick="setTab('earn')">أرباحي</div><div id="tb_wal" onclick="setTab('wal')">محفظتي</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
 <script>const ROLE='driver';</script><script src="common.js"></script><script>
 let tab = 'req', sum = null, hist = [];
@@ -39,6 +39,7 @@ async function init() {
     if (myMk) myMk.setLatLng([pos.lat, pos.lng]); else { myMk = L.circleMarker([pos.lat, pos.lng], { radius: 9 }).addTo(map); map.setView([pos.lat, pos.lng], 14); } }, () => {}, { enableHighAccuracy: true });
   document.body.classList.add('has-tabs'); poll(); setInterval(poll, 3000); notices();
 }
+fetch('/api/config').then(r=>r.json()).then(j=>{if(j.testMode)document.getElementById('testbar').innerHTML='<div class="testbar">نسخة تجربة: الكباتن بيتوافق عليهم تلقائي</div>'});
 async function notices() { try { const n = await api('/api/notices'); $('#notices').innerHTML = n.map(x => `<div class="notice" style="margin:8px 14px">📢 ${x.text}</div>`).join(''); } catch { } }
 function setTab(t) { tab = t; poll(); }
 async function poll() {
