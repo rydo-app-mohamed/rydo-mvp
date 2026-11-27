@@ -1,9 +1,9 @@
 const $ = s => document.querySelector(s);
-const ST = { requested: 'بندور على سواق...', accepted: 'السواق في الطريق ليك', arrived: 'السواق وصل', started: 'الرحلة شغالة', completed: 'الرحلة خلصت', cancelled: 'اتلغت' };
+const ST = { requested: 'بندور على كابتن...', accepted: 'الكابتن في الطريق ليك', arrived: 'الكابتن وصل', started: 'الرحلة شغالة', completed: 'الرحلة خلصت', cancelled: 'اتلغت' };
+const VTN = { car: 'ملاكي', moto: 'موتوسيكل' };
 const TK = 'rydo_token_' + ROLE, PK = 'rydo_profile_' + ROLE; // separate session per role
 let TOKEN = localStorage.getItem(TK);
-// The free test server forgets data when it sleeps/restarts. If our token is no longer known,
-// silently register again with the saved profile and retry once.
+// The free test server forgets data when it sleeps/restarts. If our token is unknown, register again with the saved profile and retry once.
 async function reRegister() {
   const pr = JSON.parse(localStorage.getItem(PK) || 'null'); if (!pr) return false;
   const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pr) });
@@ -18,10 +18,28 @@ async function api(p, method = 'GET', data, retried) {
 }
 const FAYOUM = [29.3084, 30.8428];
 function mkMap(id) { const m = L.map(id).setView(FAYOUM, 13); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(m); return m; }
-async function login(role, extra) {
-  const name = $('#name').value.trim(), phone = $('#phone').value.trim();
+async function sendOtp() {
+  const phone = $('#phone').value.trim();
+  try { const r = await fetch('/api/otp/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) }); const j = await r.json(); if (!r.ok) return alert(j.error);
+    $('#demo').hidden = false; $('#demo').textContent = 'نسخة تجريبية: مفيش رسالة SMS حقيقية. الكود هو ' + j.demo_code; $('#otp').value = j.demo_code; } catch { alert('مفيش اتصال بالسيرفر'); }
+}
+async function signup(extra) {
+  const name = $('#name').value.trim(), phone = $('#phone').value.trim(), otp = $('#otp').value.trim();
   if (!name || !/^01\d{9}$/.test(phone)) return alert('اكتب الاسم ورقم موبايل صحيح (01xxxxxxxxx)');
-  const body = { name, phone, role }; if (extra) Object.assign(body, extra());
-  const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
-  localStorage.setItem(TK, r.token); localStorage.setItem(PK, JSON.stringify(body)); location.reload();
+  if (!otp) return alert('اضغط "أرسل كود التأكيد" واكتب الكود');
+  const body = { name, phone, role: ROLE, otp }; if (extra) Object.assign(body, extra);
+  const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) return alert(j.error || 'حصلت مشكلة');
+  localStorage.setItem(TK, j.token);
+  try { localStorage.setItem(PK, JSON.stringify(body)); } catch { }
+  location.reload();
+}
+// image -> compressed JPEG data URL (max 900px)
+function pickImage(inputId, key, store) {
+  const f = $('#' + inputId).files[0]; if (!f) return;
+  const img = new Image(); img.onload = () => {
+    const k = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    store[key] = c.toDataURL('image/jpeg', 0.6); $('#pv_' + key).innerHTML = `<img src="${store[key]}"> <span class="ok">تم</span>`;
+  }; img.src = URL.createObjectURL(f);
 }
