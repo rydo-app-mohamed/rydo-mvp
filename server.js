@@ -17,6 +17,7 @@ if (!Object.keys(db.users).length && process.env.SEED_DEMO !== '0') {
   [['ديمو: وسط البلد', 4, 40], ['ديمو: قارون', 0, 120]].forEach(([t, km, fare], i) => { const r = id(); db.rides[r] = { id: r, riderId: rid, riderName: 'راكب ديمو', riderPhone: '01000000000', from: { lat: 29.3084, lng: 30.8428 }, to: { lat: 29.33, lng: 30.86 }, fromText: '', toText: t, km, vehicleType: 'car', fare, fareBefore: fare, discount: 0, payment: 'cash', status: 'completed', driverId: did, commission: fare * 0.1, rating: 5, created: now - 3600000 * (i + 2), done: now - 3600000 * (i + 2) }; });
   try { save(); } catch {}
 }
+try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
 const PRICE = { car: { base: 12, perKm: 4, min: 22 }, moto: { base: 6, perKm: 2, min: 12 } }; // EGP, from the owner's spec; real road distance is ~1.3x straight line
 const PLACES = { // fixed-price trips (car). Coordinates are approximate, check before launch.
   qarun: { name: 'قارون', label: 'قارون (ذهاب فقط)', lat: 29.4667, lng: 30.6167, fare: 150 },
