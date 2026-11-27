@@ -8,38 +8,66 @@
 <div class="chips"><input id="otp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtp()">أرسل كود التأكيد</button></div>
 <div id="demo" class="demo" hidden></div>
 <button onclick="signup()">سجّل كراكب</button><p class="hint">عندك حساب؟ كمل بنفس الرقم، هنسجلك على طول.</p></div><a href="index.html" class="hint">رجوع</a></main></div>
-<div id="app" hidden><div id="map"></div><main><div id="panel"></div></main></div>
+<div id="app" hidden><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
+<div class="tabs"><div id="tb_home" onclick="setTab('home')">الرئيسية</div><div id="tb_trips" onclick="setTab('trips')">رحلاتي</div><div id="tb_offers" onclick="setTab('offers')">العروض</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
 <script>const ROLE='rider';</script><script src="common.js"></script><script>
-let map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null, vt = 'car';
+let map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null, vt = 'car', tab = 'home', fixed = '', pay = 'cash', coupon = '', est = null, me = null, hist = [], stars = 0, ratedId = null;
+document.body.classList.add('has-tabs');
 async function init() {
   if (!TOKEN) return $('#login').hidden = false;
-  try { const me = await api('/api/me'); if (me.role !== 'rider') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
+  try { me = await api('/api/me'); if (me.role !== 'rider') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
   $('#app').hidden = false; map = mkMap('map');
   navigator.geolocation && navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 15));
-  map.on('click', e => { if (cur) return; pin[step] = { lat: e.latlng.lat, lng: e.latlng.lng };
-    if (mk[step]) mk[step].setLatLng(e.latlng); else mk[step] = L.marker(e.latlng).addTo(map).bindTooltip(step === 'from' ? 'من' : 'إلى', { permanent: true });
-    if (step === 'from') step = 'to'; render(); });
-  poll(); setInterval(poll, 3000); render();
+  map.on('click', e => { if (cur || fixed && step === 'to') return; setPin(step, e.latlng.lat, e.latlng.lng); if (step === 'from') step = 'to'; render(); });
+  poll(); setInterval(poll, 3000); notices(); render();
 }
-async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem(TK); location.reload(); return; } } last = cur || last; render(); }
+function setPin(k, lat, lng) { pin[k] = { lat, lng }; if (mk[k]) mk[k].setLatLng([lat, lng]); else mk[k] = L.marker([lat, lng]).addTo(map).bindTooltip(k === 'from' ? 'من' : 'إلى', { permanent: true }); }
+async function notices() { try { const n = await api('/api/notices'); $('#notices').innerHTML = n.map(x => `<div class="notice" style="margin:8px 14px">📢 ${x.text}</div>`).join(''); } catch { } }
+function setTab(t) { tab = t; if (t === 'trips') loadHist(); render(); }
+async function loadHist() { try { hist = await api('/api/rides/history'); } catch { } render(); }
+async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem(TK); location.reload(); return; } } if (cur) last = cur; else if (last && !['completed', 'cancelled'].includes(last.status)) { try { const h = await api('/api/rides/history'); last = h.find(x => x.id === last.id) || last; } catch { } } render(); }
 async function render() {
+  ['home', 'trips', 'offers', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
+  $('#map').style.display = tab === 'home' ? 'block' : 'none'; if (tab === 'home' && map) map.invalidateSize();
   const p = $('#panel');
+  if (tab === 'trips') return p.innerHTML = '<h2>رحلاتي</h2>' + (hist.length ? hist.map(x => `<div class="card"><b>${x.status === 'completed' ? 'خلصت' : 'اتلغت'}</b> <span class="badge">${VTN[x.vehicleType]}</span> ${x.fixed ? '<span class="badge">' + x.toText + '</span>' : ''}<br>${x.km} كم - ${x.fare} جنيه ${x.payment === 'vodafone' ? '(فودافون كاش)' : '(كاش)'}${x.discount ? '<br>خصم كوبون ' + x.coupon + ': ' + x.discount + ' جنيه' : ''}${x.rating ? '<br>تقييمك: ' + '★'.repeat(x.rating) : ''}<div class="hint">${new Date(x.created).toLocaleString('ar-EG')}</div></div>`).join('') : '<div class="card">مفيش رحلات لسه.</div>');
+  if (tab === 'offers') return p.innerHTML = `<h2>العروض</h2><div class="card"><b>RAYDO10</b><br>خصم ١٠ جنيه على أول رحلة. اكتب الكود وانت بتطلب.<button onclick="coupon='RAYDO10';setTab('home')">استخدم الكود</button></div><div class="card"><b>ادعو صاحبك</b><br>كود دعوتك: <b>${me.id.slice(0, 6).toUpperCase()}</b><br><span class="hint">(عرض شكلي: مفيش تتبع للمكافأة لسه)</span><button class="light" onclick="navigator.share?navigator.share({text:'جرب رايدو، توصيلة الفيوم! كود الدعوة ${me.id.slice(0, 6).toUpperCase()} - ${location.origin}'}):alert('الكود: ${me.id.slice(0, 6).toUpperCase()}')">شارك الكود</button></div>`;
+  if (tab === 'me') return p.innerHTML = `<h2>حسابي</h2><div class="card"><div class="kv"><span>الاسم</span><b>${me.name}</b></div><div class="kv"><span>الموبايل</span><b>${me.phone}</b></div></div><div class="card"><b>شكوى أو ملاحظة</b><textarea id="cm" rows="3" placeholder="اكتب هنا"></textarea><button onclick="complain()">ابعت</button></div><button class="sec" onclick="logout()">تسجيل خروج</button>`;
+  // home
   if (cur) {
-    let h = `<div class="card"><b>${ST[cur.status]}</b> <span class="badge">${VTN[cur.vehicleType] || ''}</span><br>المسافة ${cur.km} كم - الأجرة ${cur.fare} جنيه`;
-    if (cur.driver) h += `<br>الكابتن: ${cur.driver.name} - ${cur.driver.car} ${cur.driver.color || ''} ${cur.driver.plate}<br><a href="tel:${cur.driver.phone}">${cur.driver.phone}</a>`;
-    h += `</div><button class="red" onclick="cancel()">إلغاء الرحلة</button>`; p.innerHTML = h;
+    let h = `<div class="card"><b>${ST[cur.status]}</b> <span class="badge">${VTN[cur.vehicleType] || ''}</span><br>المسافة ${cur.km} كم - الأجرة ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})`;
+    if (cur.discount) h += `<br>خصم ${cur.coupon}: ${cur.discount} جنيه`;
+    if (cur.driver) h += `<br>الكابتن: ${cur.driver.name} ${cur.driver.rating ? '★' + cur.driver.rating : ''}<br>${cur.driver.car} ${cur.driver.color || ''} - لوحة ${cur.driver.plate}<br><a href="tel:${cur.driver.phone}">${cur.driver.phone}</a>`;
+    if (cur.payment === 'vodafone' && cur.driver) h += `<div class="hint">الدفع: حوّل المبلغ على رقم الكابتن بفودافون كاش (تسجيل فقط، رايدو مش بتحول فلوس).</div>`;
+    h += `</div>`; if (cur.driver) h += `<button class="sos" onclick="sos()">SOS طوارئ</button>`;
+    h += `<button class="red" onclick="cancel()">إلغاء الرحلة</button>`; p.innerHTML = h;
     if (cur.driver && cur.driver.loc) { const ll = [cur.driver.loc.lat, cur.driver.loc.lng]; if (drvMk) drvMk.setLatLng(ll); else drvMk = L.circleMarker(ll, { radius: 10, color: '#2b2f33', fillColor: '#3f8f6b', fillOpacity: 1 }).addTo(map).bindTooltip('الكابتن', { permanent: true }); }
     return;
   }
   if (drvMk) { map.removeLayer(drvMk); drvMk = null; }
-  let msg = last && last.status === 'completed' ? '<div class="card">الرحلة خلصت. شكراً ليك!</div>' : last && last.status === 'cancelled' ? '<div class="card">الرحلة اتلغت.</div>' : '';
+  let msg = '';
+  if (last && last.status === 'completed' && ratedId !== last.id && !last.rating) msg = `<div class="card"><b>الرحلة خلصت. قيّم الكابتن</b><div class="stars">${[1, 2, 3, 4, 5].map(i => `<span class="${i <= stars ? 'on' : ''}" onclick="stars=${i};render()">★</span>`).join('')}</div><button onclick="rate()">ابعت التقييم</button></div>`;
+  else if (last && last.status === 'cancelled') msg = '<div class="card">الرحلة اتلغت.</div>';
+  else if (last && last.status === 'completed') msg = '<div class="card">شكراً ليك!</div>';
+  const fixedBtns = `<div class="card"><b>وجهات ثابتة</b><div class="chips" id="fx"></div></div>`;
   if (!pin.from) return p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد مكان الركوب</div>';
-  if (!pin.to) return p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد وجهتك</div>';
-  const e = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.to }) }).then(r => r.json());
-  p.innerHTML = msg + `<div class="card">المسافة ${e.km} كم<div class="chips">` + ['car', 'moto'].map(t => `<div class="chip ${vt === t ? 'on' : ''}" onclick="vt='${t}';render()">${VTN[t]}<br>${e.fares[t]} جنيه</div>`).join('') + `</div></div><button onclick="request()">اطلب ${VTN[vt]}</button><button class="sec" onclick="resetPins()">تحديد من جديد</button>`;
+  if (!est) est = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.from }) }).then(r => r.json());
+  if (!pin.to && !fixed) { p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد وجهتك، أو اختار وجهة ثابتة</div>' + fixedBtns; return drawFx(est); }
+  est = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.to || pin.from }) }).then(r => r.json());
+  const price = fixed ? est.places[fixed].fare : est.fares[vt];
+  p.innerHTML = msg + (fixed ? `<div class="card"><b>${est.places[fixed].label}</b><br>سعر ثابت ${price} جنيه (ملاكي)</div>` : `<div class="card">المسافة ${est.km} كم<div class="chips">` + ['car', 'moto'].map(t => `<div class="chip ${vt === t ? 'on' : ''}" onclick="vt='${t}';render()">${VTN[t]}<br>${est.fares[t]} جنيه</div>`).join('') + `</div></div>`) + fixedBtns +
+    `<div class="card"><b>الدفع</b><div class="chips"><div class="chip ${pay === 'cash' ? 'on' : ''}" onclick="pay='cash';render()">كاش للكابتن</div><div class="chip ${pay === 'vodafone' ? 'on' : ''}" onclick="pay='vodafone';render()">فودافون كاش</div></div><label>كوبون (اختياري)</label><input id="cp" value="${coupon}" placeholder="RAYDO10" onchange="coupon=this.value"></div>` +
+    `<button onclick="request()">اطلب ${fixed ? 'الرحلة' : VTN[vt]} - ${price} جنيه</button><button class="sec" onclick="resetPins()">تحديد من جديد</button>`;
+  drawFx(est);
 }
-function resetPins() { Object.values(mk).forEach(m => map.removeLayer(m)); mk = {}; pin = {}; step = 'from'; last = null; render(); }
-async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to, vehicleType: vt }); last = null; poll(); } catch (e) { alert(e.message); } }
+function drawFx(e) { const el = $('#fx'); if (!el || !e) return; el.innerHTML = Object.entries(e.places).map(([k, v]) => `<div class="chip ${fixed === k ? 'on' : ''}" onclick="pickFixed('${k}')">${v.label}<br>${v.fare} جنيه</div>`).join(''); }
+function pickFixed(k) { fixed = fixed === k ? '' : k; if (fixed) { const v = est.places[fixed]; setPin('to', v.lat, v.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); } else if (mk.to) { map.removeLayer(mk.to); delete mk.to; delete pin.to; step = 'to'; } render(); }
+function resetPins() { Object.values(mk).forEach(m => map.removeLayer(m)); mk = {}; pin = {}; step = 'from'; last = null; fixed = ''; render(); }
+async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to, vehicleType: vt, fixed, payment: pay, coupon: coupon.trim() }); last = null; coupon = ''; stars = 0; poll(); } catch (e) { alert(e.message); } }
 async function cancel() { try { await api(`/api/rides/${cur.id}/cancel`, 'POST'); } catch (e) { alert(e.message); } resetPins(); poll(); }
+async function sos() { if (!confirm('تبعت تنبيه طوارئ للإدارة؟ (لو في خطر حقيقي اتصل بالشرطة 122)')) return; try { await api(`/api/rides/${cur.id}/sos`, 'POST'); alert('اتبعت التنبيه للإدارة. لو في خطر اتصل 122'); } catch (e) { alert(e.message); } }
+async function rate() { if (!stars) return alert('اختار عدد النجوم'); try { await api(`/api/rides/${last.id}/rate`, 'POST', { stars }); ratedId = last.id; stars = 0; resetPins(); } catch (e) { alert(e.message); } }
+async function complain() { try { await api('/api/complaints', 'POST', { text: $('#cm').value, rideId: last ? last.id : '' }); alert('وصلت شكواك، شكراً'); $('#cm').value = ''; } catch (e) { alert(e.message); } }
+function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.reload(); }
 init();
 </script></html>
