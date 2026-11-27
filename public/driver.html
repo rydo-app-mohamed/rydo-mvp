@@ -1,0 +1,36 @@
+<!doctype html><html lang="ar" dir="rtl" class="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - سواق</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<body class="dark"><header><span>رايدو - سواق</span><span id="who"></span></header>
+<div id="login" hidden><main><div class="card"><b>تسجيل سواق جديد</b><input id="name" placeholder="الاسم"><input id="phone" placeholder="رقم الموبايل" inputmode="numeric"><input id="car" placeholder="نوع وموديل العربية"><input id="plate" placeholder="رقم اللوحة"><button onclick="login('driver',()=>({car:$('#car').value,plate:$('#plate').value}))">دخول</button></div></main></div>
+<div id="app" hidden><div id="map"></div><main><div id="panel"></div></main></div>
+<script src="common.js"></script><script>
+let map, me, cur = null, myMk = null, rideMk = [], pos = null;
+async function init() {
+  if (!TOKEN) return $('#login').hidden = false;
+  try { me = await api('/api/me'); $('#who').textContent = me.name; } catch { localStorage.removeItem('rydo_token'); TOKEN = null; return $('#login').hidden = false; }
+  $('#app').hidden = false; map = mkMap('map');
+  if (navigator.geolocation) navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lng: p.coords.longitude }; if (me.online) api('/api/driver/location', 'POST', pos).catch(() => {});
+    if (myMk) myMk.setLatLng([pos.lat, pos.lng]); else { myMk = L.circleMarker([pos.lat, pos.lng], { radius: 9 }).addTo(map); map.setView([pos.lat, pos.lng], 14); } }, () => {}, { enableHighAccuracy: true });
+  poll(); setInterval(poll, 3000);
+}
+async function poll() {
+  me = await api('/api/me'); cur = await api('/api/rides/current'); const p = $('#panel');
+  rideMk.forEach(m => map.removeLayer(m)); rideMk = [];
+  if (!me.approved) return p.innerHTML = '<div class="card">حسابك لسه مستني موافقة الإدارة.</div>';
+  if (cur) {
+    rideMk = [L.marker([cur.from.lat, cur.from.lng]).addTo(map).bindTooltip('الراكب', { permanent: true }), L.marker([cur.to.lat, cur.to.lng]).addTo(map).bindTooltip('الوجهة', { permanent: true })];
+    const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'إنهاء الرحلة'] }[cur.status];
+    p.innerHTML = `<div class="card"><b>${ST[cur.status].replace('السواق في الطريق ليك', 'في الطريق للراكب')}</b><br>الراكب: ${cur.riderName} - <a href="tel:${cur.riderPhone}">${cur.riderPhone}</a><br>${cur.km} كم - ${cur.fare} جنيه</div>` +
+      (next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : '') + `<button class="red" onclick="act('cancel')">إلغاء</button>`; return;
+  }
+  let h = `<button class="${me.online ? 'red' : ''}" onclick="toggle()">${me.online ? 'أوقف الاستقبال' : 'ابدأ استقبال الرحلات'}</button>`;
+  if (me.online) { if (pos) await api('/api/driver/location', 'POST', pos).catch(() => {}); const list = await api('/api/rides/open');
+    h += list.length ? list.map(r => `<div class="card"><b>${r.fare} جنيه</b> - ${r.km} كم ${r.away != null ? `<span class="badge">بعيد عنك ${r.away} كم</span>` : ''}<br>الراكب: ${r.riderName}<button onclick="accept('${r.id}')">اقبل الرحلة</button></div>`).join('') : '<div class="card">مفيش طلبات دلوقتي...</div>'; }
+  p.innerHTML = h;
+}
+async function toggle() { await api('/api/driver/online', 'POST', { online: !me.online }); poll(); }
+async function accept(id) { try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
+async function act(a) { await api(`/api/rides/${cur.id}/${a}`, 'POST'); poll(); }
+init();
+</script></body></html>
