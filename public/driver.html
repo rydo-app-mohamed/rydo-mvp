@@ -15,9 +15,10 @@ async function init() {
   poll(); setInterval(poll, 3000);
 }
 async function poll() {
-  me = await api('/api/me'); cur = await api('/api/rides/current'); const p = $('#panel');
+  const p = $('#panel');
+  try { me = await api('/api/me'); cur = await api('/api/rides/current'); } catch (e) { p.innerHTML = `<div class="card">${e.message}</div>`; return; }
   rideMk.forEach(m => map.removeLayer(m)); rideMk = [];
-  if (!me.approved) return p.innerHTML = '<div class="card">حسابك لسه مستني موافقة الإدارة.</div>';
+  if (!me.approved) return p.innerHTML = '<div class="card"><b>حسابك مستني موافقة الإدارة</b><br>لما الإدارة توافق هيظهر زر استقبال الرحلات هنا لوحده. مش محتاج تعمل حاجة.</div>';
   if (cur) {
     rideMk = [L.marker([cur.from.lat, cur.from.lng]).addTo(map).bindTooltip('الراكب', { permanent: true }), L.marker([cur.to.lat, cur.to.lng]).addTo(map).bindTooltip('الوجهة', { permanent: true })];
     const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'إنهاء الرحلة'] }[cur.status];
@@ -29,8 +30,8 @@ async function poll() {
     h += list.length ? list.map(r => `<div class="card"><b>${r.fare} جنيه</b> - ${r.km} كم ${r.away != null ? `<span class="badge">بعيد عنك ${r.away} كم</span>` : ''}<br>الراكب: ${r.riderName}<button onclick="accept('${r.id}')">اقبل الرحلة</button></div>`).join('') : '<div class="card">مفيش طلبات دلوقتي...</div>'; }
   p.innerHTML = h;
 }
-async function toggle() { await api('/api/driver/online', 'POST', { online: !me.online }); poll(); }
+async function toggle() { try { await api('/api/driver/online', 'POST', { online: !me.online }); } catch (e) { alert(e.message); } poll(); }
 async function accept(id) { try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
-async function act(a) { await api(`/api/rides/${cur.id}/${a}`, 'POST'); poll(); }
+async function act(a) { try { await api(`/api/rides/${cur.id}/${a}`, 'POST'); } catch (e) { alert(e.message); } poll(); }
 init();
 </script></body></html>
