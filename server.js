@@ -2,38 +2,55 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const DB = path.join(__dirname, 'data.json');
-let db = { users: {}, rides: {} };
+let db = { users: {}, rides: {}, docs: {} };
 try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
+db.docs = db.docs || {};
 const save = () => fs.writeFileSync(DB, JSON.stringify(db));
 const id = () => crypto.randomBytes(6).toString('hex');
-const PRICE = { base: 10, perKm: 5, min: 15 }; // EGP, adjust after field survey
+const PRICE = { car: { base: 10, perKm: 5, min: 15 }, moto: { base: 6, perKm: 3, min: 10 } }; // EGP, adjust after field survey
+const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
+const VT = ['car', 'moto'];
 const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h)); };
-const fare = d => Math.max(PRICE.min, Math.round(PRICE.base + PRICE.perKm * d * 1.3));
+const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(p.min, Math.round(p.base + p.perKm * d * 1.3)); };
 const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
-const body = req => new Promise(r => { let s = ''; req.on('data', c => s += c); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch { r({}); } }); });
+const body = req => new Promise(r => { let s = ''; req.on('data', c => { s += c; if (s.length > 6e6) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch { r({}); } }); });
 const auth = req => { const t = (req.headers.authorization || '').replace('Bearer ', ''); return Object.values(db.users).find(u => u.token === t); };
 const ADMIN_KEY = process.env.ADMIN_KEY || 'rydo-admin';
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
 
 const routes = {
+  'POST /api/otp/send': async (req, res) => { const b = await body(req); if (!/^01\d{9}$/.test(b.phone || '')) return send(res, 400, { error: 'رقم الموبايل غير صحيح' }); send(res, 200, { sent: true, demo: true, demo_code: OTP_CODE }); },
   'POST /api/register': async (req, res) => {
     const b = await body(req);
     if (!b.phone || !b.name || !['rider', 'driver'].includes(b.role)) return send(res, 400, { error: 'بيانات ناقصة' });
+    if (!/^01\d{9}$/.test(b.phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
+    if (String(b.otp || '') !== OTP_CODE && !b.resume) return send(res, 400, { error: 'كود التأكيد غلط' });
     let u = Object.values(db.users).find(x => x.phone === b.phone && x.role === b.role);
-    if (!u) { u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider' || process.env.AUTO_APPROVE === '1', online: false, car: b.car || '', plate: b.plate || '' }; db.users[u.id] = u; }
+    if (b.resume && !u) return send(res, 401, {});
+    if (!u) {
+      if (b.role === 'driver') {
+        if (!VT.includes(b.vehicleType) || !b.car || !b.plate) return send(res, 400, { error: 'اكمل بيانات العربية' });
+        if (!b.docs || !b.docs.idFront || !b.docs.idBack || !b.docs.license) return send(res, 400, { error: 'لازم ترفع صورة البطاقة (وش وضهر) والرخصة' });
+      }
+      u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider' || process.env.AUTO_APPROVE === '1', online: false,
+        car: b.car || '', plate: b.plate || '', color: b.color || '', vehicleType: b.role === 'driver' ? b.vehicleType : '' };
+      db.users[u.id] = u;
+      if (b.role === 'driver') db.docs[u.id] = { idFront: String(b.docs.idFront).slice(0, 2e6), idBack: String(b.docs.idBack).slice(0, 2e6), license: String(b.docs.license).slice(0, 2e6) };
+    }
     save(); send(res, 200, { token: u.token, user: pub(u) });
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
-  'POST /api/estimate': async (req, res) => { const b = await body(req); const d = km(b.from, b.to); send(res, 200, { km: +d.toFixed(1), fare: fare(d) }); },
+  'POST /api/estimate': async (req, res) => { const b = await body(req); const d = km(b.from, b.to); send(res, 200, { km: +d.toFixed(1), fares: { car: fare(d, 'car'), moto: fare(d, 'moto') } }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
     const b = await body(req);
     if (Object.values(db.rides).some(r => r.riderId === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'عندك رحلة شغالة' });
+    if (!VT.includes(b.vehicleType)) return send(res, 400, { error: 'اختار نوع المركبة' });
     const d = km(b.from, b.to);
-    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to: b.to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), fare: fare(d), status: 'requested', driverId: null, created: Date.now() };
+    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to: b.to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), vehicleType: b.vehicleType, fare: fare(d, b.vehicleType), status: 'requested', driverId: null, created: Date.now() };
     db.rides[r.id] = r; save(); send(res, 200, r);
   },
   'GET /api/rides/current': async (req, res) => {
@@ -43,9 +60,9 @@ const routes = {
   },
   'GET /api/rides/open': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
-    if (!u.approved) return send(res, 403, { error: 'حسابك لسه مستني موافقة الإدارة' });
+    if (!u.approved) return send(res, 403, { error: 'حسابك مستني موافقة الإدارة' });
     const url = new URL(req.url, 'http://x'); const near = u.loc;
-    const list = Object.values(db.rides).filter(r => r.status === 'requested' && Date.now() - r.created < 10 * 60000)
+    const list = Object.values(db.rides).filter(r => r.status === 'requested' && r.vehicleType === u.vehicleType && Date.now() - r.created < 10 * 60000)
       .map(r => ({ ...r, away: near ? +km(near, r.from).toFixed(1) : null })).sort((a, b) => (a.away ?? 0) - (b.away ?? 0));
     send(res, 200, list);
   },
@@ -58,8 +75,8 @@ const routes = {
       rides: rides.slice(-50).reverse(), stats: { total: rides.length, done: rides.filter(r => r.status === 'completed').length, revenue: rides.filter(r => r.status === 'completed').reduce((s, r) => s + r.fare, 0) } });
   },
 };
-const pub = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, loc: u.loc });
-const withDriver = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { name: d.name, phone: d.phone, car: d.car, plate: d.plate, loc: d.loc } : null }; };
+const pub = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc });
+const withDriver = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc } : null }; };
 
 async function action(req, res, url) {
   let m;
@@ -69,7 +86,7 @@ async function action(req, res, url) {
     if (a === 'cancel') { if (u.id !== r.riderId && u.id !== r.driverId) return send(res, 403, {}); if (['completed', 'cancelled'].includes(r.status)) return send(res, 409, {}); r.status = 'cancelled'; }
     else {
       if (u.role !== 'driver' || !u.approved) return send(res, 403, { error: 'غير مسموح' });
-      if (a === 'accept') { if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); r.status = 'accepted'; r.driverId = u.id; }
+      if (a === 'accept') { if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); r.status = 'accepted'; r.driverId = u.id; }
       else if (r.driverId !== u.id) return send(res, 403, {});
       else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
       else if (a === 'start' && r.status === 'arrived') r.status = 'started';
@@ -77,6 +94,10 @@ async function action(req, res, url) {
       else return send(res, 409, { error: 'حالة غير صالحة' });
     }
     save(); return send(res, 200, withDriver(r));
+  }
+  if ((m = url.match(/^\/api\/admin\/docs\/(\w+)$/)) && req.method === 'GET') {
+    if (req.headers['x-admin-key'] !== ADMIN_KEY) return send(res, 401, {});
+    return send(res, 200, db.docs[m[1]] || {});
   }
   if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/(approve|block)$/)) && req.method === 'POST') {
     if (req.headers['x-admin-key'] !== ADMIN_KEY) return send(res, 401, {});
