@@ -1,0 +1,11 @@
+:root{--g:#3f8f6b;--d:#2b2f33;--c:#f6f0e1}
+*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif;background:var(--c);color:var(--d);direction:rtl}
+header{background:var(--g);color:#fff;padding:12px 16px;font-weight:bold;display:flex;justify-content:space-between}
+.dark header{background:var(--d)}.dark{background:#3a3f44;color:#fff}
+#map{height:45vh;width:100%}main{padding:14px}
+button{background:var(--g);color:#fff;border:0;border-radius:10px;padding:13px;font-size:16px;width:100%;margin-top:8px;font-family:inherit}
+button.sec{background:#999}button.red{background:#c0392b}
+input{width:100%;padding:12px;border:1px solid #bbb;border-radius:10px;font-size:16px;margin-top:8px;font-family:inherit}
+.card{background:#fff;color:var(--d);border-radius:12px;padding:12px;margin-top:10px;box-shadow:0 1px 4px #0002}
+.badge{display:inline-block;background:var(--c);color:var(--d);border-radius:8px;padding:2px 8px;font-size:13px}
+table{width:100%;border-collapse:collapse;background:#fff}td,th{padding:6px;border-bottom:1px solid #ddd;text-align:right;font-size:14px}
