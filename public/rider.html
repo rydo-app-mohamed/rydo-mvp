@@ -1,11 +1,16 @@
 <!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - راكب</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <header><span>رايدو</span><span id="who"></span></header>
-<div id="login" hidden><main><div class="card"><b>أهلاً بيك في رايدو</b><input id="name" placeholder="الاسم"><input id="phone" placeholder="رقم الموبايل" inputmode="numeric"><button onclick="login('rider')">دخول</button></div></main></div>
+<div id="login" hidden><main><h1>سجّل كراكب</h1><p class="sub">دخول سريع برقم الموبايل، خطوة واحدة وتبقى جاهز تطلب.</p>
+<div class="card"><label>الاسم</label><input id="name" placeholder="مثال: أحمد محمد"><label>رقم الموبايل</label><input id="phone" placeholder="01012345678" inputmode="numeric">
+<div class="chips"><input id="otp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtp()">أرسل كود التأكيد</button></div>
+<div id="demo" class="demo" hidden></div>
+<button onclick="signup()">سجّل كراكب</button><p class="hint">عندك حساب؟ كمل بنفس الرقم، هنسجلك على طول.</p></div><a href="index.html" class="hint">رجوع</a></main></div>
 <div id="app" hidden><div id="map"></div><main><div id="panel"></div></main></div>
 <script>const ROLE='rider';</script><script src="common.js"></script><script>
-let map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null;
+let map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null, vt = 'car';
 async function init() {
   if (!TOKEN) return $('#login').hidden = false;
   try { const me = await api('/api/me'); if (me.role !== 'rider') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
@@ -16,14 +21,14 @@ async function init() {
     if (step === 'from') step = 'to'; render(); });
   poll(); setInterval(poll, 3000); render();
 }
-async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem(TK); location.reload(); return; } } if (!cur && last && last.status !== 'completed' && last.status !== 'cancelled') {} last = cur || last; render(); }
+async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem(TK); location.reload(); return; } } last = cur || last; render(); }
 async function render() {
   const p = $('#panel');
   if (cur) {
-    let h = `<div class="card"><b>${ST[cur.status]}</b><br>المسافة ${cur.km} كم - الأجرة ${cur.fare} جنيه`;
-    if (cur.driver) h += `<br>السواق: ${cur.driver.name} - ${cur.driver.car} ${cur.driver.plate}<br><a href="tel:${cur.driver.phone}">${cur.driver.phone}</a>`;
+    let h = `<div class="card"><b>${ST[cur.status]}</b> <span class="badge">${VTN[cur.vehicleType] || ''}</span><br>المسافة ${cur.km} كم - الأجرة ${cur.fare} جنيه`;
+    if (cur.driver) h += `<br>الكابتن: ${cur.driver.name} - ${cur.driver.car} ${cur.driver.color || ''} ${cur.driver.plate}<br><a href="tel:${cur.driver.phone}">${cur.driver.phone}</a>`;
     h += `</div><button class="red" onclick="cancel()">إلغاء الرحلة</button>`; p.innerHTML = h;
-    if (cur.driver && cur.driver.loc) { const ll = [cur.driver.loc.lat, cur.driver.loc.lng]; if (drvMk) drvMk.setLatLng(ll); else drvMk = L.circleMarker(ll, { radius: 10, color: '#2b2f33', fillColor: '#3f8f6b', fillOpacity: 1 }).addTo(map).bindTooltip('السواق', { permanent: true }); }
+    if (cur.driver && cur.driver.loc) { const ll = [cur.driver.loc.lat, cur.driver.loc.lng]; if (drvMk) drvMk.setLatLng(ll); else drvMk = L.circleMarker(ll, { radius: 10, color: '#2b2f33', fillColor: '#3f8f6b', fillOpacity: 1 }).addTo(map).bindTooltip('الكابتن', { permanent: true }); }
     return;
   }
   if (drvMk) { map.removeLayer(drvMk); drvMk = null; }
@@ -31,10 +36,10 @@ async function render() {
   if (!pin.from) return p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد مكان الركوب</div>';
   if (!pin.to) return p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد وجهتك</div>';
   const e = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.to }) }).then(r => r.json());
-  p.innerHTML = msg + `<div class="card">المسافة ${e.km} كم<br>الأجرة التقريبية <b>${e.fare} جنيه</b></div><button onclick="request()">اطلب رحلة</button><button class="sec" onclick="resetPins()">تحديد من جديد</button>`;
+  p.innerHTML = msg + `<div class="card">المسافة ${e.km} كم<div class="chips">` + ['car', 'moto'].map(t => `<div class="chip ${vt === t ? 'on' : ''}" onclick="vt='${t}';render()">${VTN[t]}<br>${e.fares[t]} جنيه</div>`).join('') + `</div></div><button onclick="request()">اطلب ${VTN[vt]}</button><button class="sec" onclick="resetPins()">تحديد من جديد</button>`;
 }
 function resetPins() { Object.values(mk).forEach(m => map.removeLayer(m)); mk = {}; pin = {}; step = 'from'; last = null; render(); }
-async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to }); last = null; poll(); } catch (e) { alert(e.message); } }
+async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to, vehicleType: vt }); last = null; poll(); } catch (e) { alert(e.message); } }
 async function cancel() { try { await api(`/api/rides/${cur.id}/cancel`, 'POST'); } catch (e) { alert(e.message); } resetPins(); poll(); }
 init();
 </script></html>
