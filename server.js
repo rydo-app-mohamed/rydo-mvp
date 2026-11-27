@@ -2,12 +2,17 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const DB = path.join(__dirname, 'data.json');
-let db = { users: {}, rides: {}, docs: {} };
+let db = { users: {}, rides: {}, docs: {}, complaints: [], coupons: { RAYDO10: { discount: 10, active: true, firstOnly: true } }, notices: [] };
 try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
-db.docs = db.docs || {};
+db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.coupons = db.coupons || { RAYDO10: { discount: 10, active: true, firstOnly: true } };
 const save = () => fs.writeFileSync(DB, JSON.stringify(db));
 const id = () => crypto.randomBytes(6).toString('hex');
-const PRICE = { car: { base: 10, perKm: 5, min: 15 }, moto: { base: 6, perKm: 3, min: 10 } }; // EGP, adjust after field survey
+const PRICE = { car: { base: 15, perKm: 5, min: 25 }, moto: { base: 8, perKm: 2.5, min: 25 } }; // EGP, from the owner's spec; real road distance is ~1.3x straight line
+const PLACES = { // fixed-price trips (car). Coordinates are approximate, check before launch.
+  qarun: { name: 'قارون', label: 'قارون (ذهاب فقط)', lat: 29.4667, lng: 30.6167, fare: 120 },
+  rayan: { name: 'وادي الريان', label: 'وادي الريان (ذهاب فقط)', lat: 29.2, lng: 30.4, fare: 180 },
+  rayan_rt: { name: 'وادي الريان', label: 'وادي الريان (ذهاب وعودة مع انتظار ساعة)', lat: 29.2, lng: 30.4, fare: 250 } };
+const COMMISSION = 0.15, MIN_WALLET = 20, START_WALLET = 200; // simulated bookkeeping only, no real money
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const VT = ['car', 'moto'];
 const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
@@ -15,6 +20,7 @@ const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h)); };
 const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(p.min, Math.round(p.base + p.perKm * d * 1.3)); };
+const day0 = () => { const d = new Date(Date.now() + 2 * 3600e3); d.setUTCHours(0, 0, 0, 0); return d.getTime() - 2 * 3600e3; };
 const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
 const body = req => new Promise(r => { let s = ''; req.on('data', c => { s += c; if (s.length > 6e6) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch { r({}); } }); });
 const auth = req => { const t = (req.headers.authorization || '').replace('Bearer ', ''); return Object.values(db.users).find(u => u.token === t); };
@@ -36,21 +42,34 @@ const routes = {
         if (!b.docs || !b.docs.idFront || !b.docs.idBack || !b.docs.license) return send(res, 400, { error: 'لازم ترفع صورة البطاقة (وش وضهر) والرخصة' });
       }
       u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider' || process.env.AUTO_APPROVE === '1', online: false,
-        car: b.car || '', plate: b.plate || '', color: b.color || '', vehicleType: b.role === 'driver' ? b.vehicleType : '' };
+        car: b.car || '', plate: b.plate || '', color: b.color || '', vehicleType: b.role === 'driver' ? b.vehicleType : '', wallet: b.role === 'driver' ? START_WALLET : 0, tx: b.role === 'driver' ? [{ t: Date.now(), amount: START_WALLET, note: 'رصيد تجريبي' }] : [], rejected: false, ratingSum: 0, ratingCount: 0 };
       db.users[u.id] = u;
       if (b.role === 'driver') db.docs[u.id] = { idFront: String(b.docs.idFront).slice(0, 2e6), idBack: String(b.docs.idBack).slice(0, 2e6), license: String(b.docs.license).slice(0, 2e6) };
     }
     save(); send(res, 200, { token: u.token, user: pub(u) });
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
-  'POST /api/estimate': async (req, res) => { const b = await body(req); const d = km(b.from, b.to); send(res, 200, { km: +d.toFixed(1), fares: { car: fare(d, 'car'), moto: fare(d, 'moto') } }); },
+  'POST /api/estimate': async (req, res) => { const b = await body(req); const d = km(b.from, b.to); send(res, 200, { km: +d.toFixed(1), fares: { car: fare(d, 'car'), moto: fare(d, 'moto') }, places: Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, { label: v.label, fare: v.fare, lat: v.lat, lng: v.lng }])) }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
     const b = await body(req);
     if (Object.values(db.rides).some(r => r.riderId === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'عندك رحلة شغالة' });
-    if (!VT.includes(b.vehicleType)) return send(res, 400, { error: 'اختار نوع المركبة' });
-    const d = km(b.from, b.to);
-    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to: b.to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), vehicleType: b.vehicleType, fare: fare(d, b.vehicleType), status: 'requested', driverId: null, created: Date.now() };
+    let vtype = b.vehicleType, to = b.to, fx = null;
+    if (b.fixed) { fx = PLACES[b.fixed]; if (!fx) return send(res, 400, { error: 'وجهة غير معروفة' }); vtype = 'car'; to = { lat: fx.lat, lng: fx.lng }; }
+    if (!VT.includes(vtype)) return send(res, 400, { error: 'اختار نوع المركبة' });
+    const d = km(b.from, to);
+    let f = fx ? fx.fare : fare(d, vtype), discount = 0, coupon = '';
+    const code = String(b.coupon || '').trim().toUpperCase();
+    if (code) {
+      const c = db.coupons[code]; u.used = u.used || [];
+      if (!c || !c.active) return send(res, 400, { error: 'الكوبون غير صحيح أو موقوف' });
+      if (u.used.includes(code)) return send(res, 400, { error: 'استخدمت الكوبون ده قبل كده' });
+      if (c.firstOnly && Object.values(db.rides).some(x => x.riderId === u.id && x.status !== 'cancelled')) return send(res, 400, { error: 'الكوبون ده لأول رحلة بس' });
+      discount = Math.min(c.discount, f); coupon = code;
+    }
+    const pm = b.payment === 'vodafone' ? 'vodafone' : 'cash';
+    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: fx ? fx.name : (b.toText || ''), km: +d.toFixed(1), vehicleType: vtype, fixed: b.fixed || '', fareBefore: f, discount, coupon, fare: f - discount, payment: pm, status: 'requested', driverId: null, created: Date.now() };
+    if (coupon) u.used.push(coupon);
     db.rides[r.id] = r; save(); send(res, 200, r);
   },
   'GET /api/rides/current': async (req, res) => {
@@ -61,6 +80,7 @@ const routes = {
   'GET /api/rides/open': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
     if (!u.approved) return send(res, 403, { error: 'حسابك مستني موافقة الإدارة' });
+    if ((u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'رصيد محفظتك أقل من ٢٠ جنيه. اشحن علشان تستقبل طلبات جديدة' });
     const url = new URL(req.url, 'http://x'); const near = u.loc;
     const list = Object.values(db.rides).filter(r => r.status === 'requested' && r.vehicleType === u.vehicleType && Date.now() - r.created < 10 * 60000)
       .map(r => ({ ...r, away: near ? +km(near, r.from).toFixed(1) : null })).sort((a, b) => (a.away ?? 0) - (b.away ?? 0));
@@ -68,15 +88,24 @@ const routes = {
   },
   'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.online = !!b.online; save(); send(res, 200, pub(u)); },
   'POST /api/driver/location': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.loc = { lat: b.lat, lng: b.lng, t: Date.now() }; send(res, 200, { ok: true }); },
+  'GET /api/rides/history': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, Object.values(db.rides).filter(x => (u.role === 'rider' ? x.riderId : x.driverId) === u.id && ['completed', 'cancelled'].includes(x.status)).slice(-30).reverse()); },
+  'GET /api/driver/summary': async (req, res) => {
+    const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
+    const t0 = day0(), mine = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'completed' && (x.done || 0) >= t0);
+    send(res, 200, { wallet: u.wallet || 0, minWallet: MIN_WALLET, todayTrips: mine.length, todayGross: mine.reduce((s, x) => s + x.fare, 0), todayNet: mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
+  },
+  'GET /api/notices': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, db.notices.filter(n => (n.to === 'all' || n.to === u.role) && Date.now() - n.t < 86400e3).slice(-3).reverse()); },
+  'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
   'GET /api/admin/data': async (req, res) => {
     if (req.headers['x-admin-key'] !== ADMIN_KEY) return send(res, 401, {});
     const rides = Object.values(db.rides);
-    send(res, 200, { drivers: Object.values(db.users).filter(u => u.role === 'driver').map(pub), riders: Object.values(db.users).filter(u => u.role === 'rider').length,
+    const t0 = day0(), done = rides.filter(r => r.status === 'completed');
+    send(res, 200, { drivers: Object.values(db.users).filter(u => u.role === 'driver').map(pub), riders: Object.values(db.users).filter(u => u.role === 'rider').length, complaints: db.complaints.slice(-30).reverse(), coupons: db.coupons, sos: rides.filter(r => r.sos && ['accepted', 'arrived', 'started'].includes(r.status)).map(r => ({ id: r.id, rider: r.riderName, phone: r.riderPhone })), today: { trips: done.filter(r => (r.done || 0) >= t0).length, revenue: done.filter(r => (r.done || 0) >= t0).reduce((s, r) => s + r.fare, 0), commission: done.reduce((s, r) => s + (r.commission || 0), 0) }, online: Object.values(db.users).filter(u => u.role === 'driver' && u.online).length, pending: Object.values(db.users).filter(u => u.role === 'driver' && !u.approved && !u.rejected).length,
       rides: rides.slice(-50).reverse(), stats: { total: rides.length, done: rides.filter(r => r.status === 'completed').length, revenue: rides.filter(r => r.status === 'completed').reduce((s, r) => s + r.fare, 0) } });
   },
 };
-const pub = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc });
-const withDriver = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc } : null }; };
+const pub = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: u.wallet, rejected: u.rejected, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
+const withDriver = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
 
 async function action(req, res, url) {
   let m;
@@ -90,18 +119,36 @@ async function action(req, res, url) {
       else if (r.driverId !== u.id) return send(res, 403, {});
       else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
       else if (a === 'start' && r.status === 'arrived') r.status = 'started';
-      else if (a === 'complete' && r.status === 'started') r.status = 'completed';
+      else if (a === 'complete' && r.status === 'started') { r.status = 'completed'; r.done = Date.now(); r.commission = Math.round(r.fare * COMMISSION * 100) / 100; u.wallet = Math.round(((u.wallet || 0) - r.commission) * 100) / 100; (u.tx = u.tx || []).push({ t: Date.now(), amount: -r.commission, note: 'عمولة رايدو ١٥٪' }); }
       else return send(res, 409, { error: 'حالة غير صالحة' });
     }
     save(); return send(res, 200, withDriver(r));
+  }
+  if ((m = url.match(/^\/api\/rides\/(\w+)\/(rate|sos)$/)) && req.method === 'POST') {
+    const u = auth(req); const r = db.rides[m[1]]; if (!u || !r || u.id !== r.riderId) return send(res, 404, {});
+    if (m[2] === 'sos') { if (!['accepted', 'arrived', 'started'].includes(r.status)) return send(res, 409, { error: 'مفيش رحلة شغالة' }); r.sos = Date.now(); save(); return send(res, 200, { ok: true }); }
+    const b = await body(req), st = Math.round(+b.stars);
+    if (r.status !== 'completed' || r.rating || !(st >= 1 && st <= 5)) return send(res, 409, { error: 'مش ممكن التقييم' });
+    r.rating = st; r.review = String(b.comment || '').slice(0, 300); const d = db.users[r.driverId]; if (d) { d.ratingSum = (d.ratingSum || 0) + st; d.ratingCount = (d.ratingCount || 0) + 1; } save(); return send(res, 200, { ok: true });
+  }
+  if (req.url.startsWith('/api/admin/') && req.method === 'POST' && req.headers['x-admin-key'] === ADMIN_KEY && (m = url.match(/^\/api\/admin\/(coupons|complaints|broadcast|drivers)(?:\/(\w+)(?:\/(\w+))?)?$/))) {
+    const b = await body(req);
+    if (m[1] === 'broadcast') { if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الرسالة' }); db.notices.push({ id: id(), to: ['driver', 'rider'].includes(b.to) ? b.to : 'all', text: String(b.text).slice(0, 300), t: Date.now() }); save(); return send(res, 200, { ok: true }); }
+    if (m[1] === 'coupons') {
+      if (!m[2]) { const c = String(b.code || '').trim().toUpperCase(), dsc = +b.discount; if (!/^[A-Z0-9]{3,12}$/.test(c) || !(dsc > 0 && dsc <= 500)) return send(res, 400, { error: 'بيانات الكوبون غلط' }); db.coupons[c] = { discount: dsc, active: true, firstOnly: !!b.firstOnly }; }
+      else if (m[3] === 'toggle' && db.coupons[m[2]]) db.coupons[m[2]].active = !db.coupons[m[2]].active; else return send(res, 404, {});
+      save(); return send(res, 200, db.coupons);
+    }
+    if (m[1] === 'complaints' && m[3] === 'resolve') { const c = db.complaints.find(x => x.id === m[2]); if (!c) return send(res, 404, {}); c.status = 'resolved'; save(); return send(res, 200, c); }
+    if (m[1] === 'drivers' && m[2] && m[3] === 'credit') { const d = db.users[m[2]]; const amt = +b.amount; if (!d || !(amt > 0 && amt <= 5000)) return send(res, 400, {}); d.wallet = (d.wallet || 0) + amt; (d.tx = d.tx || []).push({ t: Date.now(), amount: amt, note: 'شحن من الإدارة (تجريبي)' }); save(); return send(res, 200, pub(d)); }
   }
   if ((m = url.match(/^\/api\/admin\/docs\/(\w+)$/)) && req.method === 'GET') {
     if (req.headers['x-admin-key'] !== ADMIN_KEY) return send(res, 401, {});
     return send(res, 200, db.docs[m[1]] || {});
   }
-  if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/(approve|block)$/)) && req.method === 'POST') {
+  if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/(approve|block|reject)$/)) && req.method === 'POST') {
     if (req.headers['x-admin-key'] !== ADMIN_KEY) return send(res, 401, {});
-    const d = db.users[m[1]]; if (!d) return send(res, 404, {}); d.approved = m[2] === 'approve'; if (!d.approved) d.online = false; save(); return send(res, 200, pub(d));
+    const d = db.users[m[1]]; if (!d) return send(res, 404, {}); d.approved = m[2] === 'approve'; d.rejected = m[2] === 'reject'; if (!d.approved) d.online = false; save(); return send(res, 200, pub(d));
   }
   return false;
 }
