@@ -1,12 +1,13 @@
 const $ = s => document.querySelector(s);
 const ST = { requested: 'بندور على سواق...', accepted: 'السواق في الطريق ليك', arrived: 'السواق وصل', started: 'الرحلة شغالة', completed: 'الرحلة خلصت', cancelled: 'اتلغت' };
-let TOKEN = localStorage.getItem('rydo_token');
+const TK = 'rydo_token_' + ROLE, PK = 'rydo_profile_' + ROLE; // separate session per role
+let TOKEN = localStorage.getItem(TK);
 // The free test server forgets data when it sleeps/restarts. If our token is no longer known,
 // silently register again with the saved profile and retry once.
 async function reRegister() {
-  const pr = JSON.parse(localStorage.getItem('rydo_profile') || 'null'); if (!pr) return false;
+  const pr = JSON.parse(localStorage.getItem(PK) || 'null'); if (!pr) return false;
   const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pr) });
-  if (!r.ok) return false; const j = await r.json(); TOKEN = j.token; localStorage.setItem('rydo_token', TOKEN); return true;
+  if (!r.ok) return false; const j = await r.json(); TOKEN = j.token; localStorage.setItem(TK, TOKEN); return true;
 }
 async function api(p, method = 'GET', data, retried) {
   let r;
@@ -22,5 +23,5 @@ async function login(role, extra) {
   if (!name || !/^01\d{9}$/.test(phone)) return alert('اكتب الاسم ورقم موبايل صحيح (01xxxxxxxxx)');
   const body = { name, phone, role }; if (extra) Object.assign(body, extra());
   const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
-  localStorage.setItem('rydo_token', r.token); localStorage.setItem('rydo_profile', JSON.stringify(body)); location.reload();
+  localStorage.setItem(TK, r.token); localStorage.setItem(PK, JSON.stringify(body)); location.reload();
 }
