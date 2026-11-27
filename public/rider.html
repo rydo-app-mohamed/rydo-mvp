@@ -16,7 +16,7 @@ async function init() {
     if (step === 'from') step = 'to'; render(); });
   poll(); setInterval(poll, 3000); render();
 }
-async function poll() { try { cur = await api('/api/rides/current'); } catch {} if (!cur && last && last.status !== 'completed' && last.status !== 'cancelled') {} last = cur || last; render(); }
+async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem('rydo_token'); location.reload(); return; } } if (!cur && last && last.status !== 'completed' && last.status !== 'cancelled') {} last = cur || last; render(); }
 async function render() {
   const p = $('#panel');
   if (cur) {
@@ -35,6 +35,6 @@ async function render() {
 }
 function resetPins() { Object.values(mk).forEach(m => map.removeLayer(m)); mk = {}; pin = {}; step = 'from'; last = null; render(); }
 async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to }); last = null; poll(); } catch (e) { alert(e.message); } }
-async function cancel() { await api(`/api/rides/${cur.id}/cancel`, 'POST'); resetPins(); poll(); }
+async function cancel() { try { await api(`/api/rides/${cur.id}/cancel`, 'POST'); } catch (e) { alert(e.message); } resetPins(); poll(); }
 init();
 </script></html>
