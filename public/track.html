@@ -1,0 +1,15 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - تتبع رحلة</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<header><span>رايدو - تتبع رحلة</span></header><div id="map" style="height:50vh"></div><main><div id="info" class="card">جاري التحميل...</div></main>
+<script>
+const ST = { requested: 'بندور على كابتن', accepted: 'الكابتن في الطريق للراكب', arrived: 'الكابتن وصل للراكب', started: 'الرحلة شغالة', completed: 'الرحلة خلصت', cancelled: 'الرحلة اتلغت' };
+const t = new URLSearchParams(location.search).get('t'); const map = L.map('map').setView([29.3084, 30.8428], 13); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+let dm = null, fit = false;
+async function go() { try { const r = await fetch('/api/track/' + encodeURIComponent(t)); const j = await r.json(); if (!r.ok) return document.getElementById('info').textContent = j.error || 'حصل خطأ';
+  let h = `<b>${ST[j.status]}</b>`; if (j.etaMin) h += `<br>الوصول تقريباً بعد ${j.etaMin} دقيقة`; if (j.driver) h += `<br>الكابتن ${j.driver.name} - ${j.driver.car} ${j.driver.color || ''} - لوحة ${j.driver.plate}`; if (j.toText) h += `<br>الوجهة: ${j.toText}`;
+  document.getElementById('info').innerHTML = h;
+  if (!fit) { L.marker([j.from.lat, j.from.lng]).addTo(map); L.marker([j.to.lat, j.to.lng]).addTo(map); map.fitBounds([[j.from.lat, j.from.lng], [j.to.lat, j.to.lng]]); fit = true; }
+  if (j.driver && j.driver.loc) { const ll = [j.driver.loc.lat, j.driver.loc.lng]; if (dm) dm.setLatLng(ll); else dm = L.circleMarker(ll, { radius: 10, color: '#2b2f33', fillColor: '#3f8f6b', fillOpacity: 1 }).addTo(map); }
+ } catch { } }
+go(); setInterval(go, 4000);
+</script></html>
