@@ -17,11 +17,11 @@ if (!Object.keys(db.users).length && process.env.SEED_DEMO !== '0') {
   [['ديمو: وسط البلد', 4, 40], ['ديمو: قارون', 0, 120]].forEach(([t, km, fare], i) => { const r = id(); db.rides[r] = { id: r, riderId: rid, riderName: 'راكب ديمو', riderPhone: '01000000000', from: { lat: 29.3084, lng: 30.8428 }, to: { lat: 29.33, lng: 30.86 }, fromText: '', toText: t, km, vehicleType: 'car', fare, fareBefore: fare, discount: 0, payment: 'cash', status: 'completed', driverId: did, commission: fare * 0.15, rating: 5, created: now - 3600000 * (i + 2), done: now - 3600000 * (i + 2) }; });
   try { save(); } catch {}
 }
-const PRICE = { car: { base: 15, perKm: 5, min: 25 }, moto: { base: 8, perKm: 2.5, min: 25 } }; // EGP, from the owner's spec; real road distance is ~1.3x straight line
+const PRICE = { car: { base: 12, perKm: 3.5, min: 22 }, moto: { base: 6, perKm: 2, min: 12 } }; // EGP, from the owner's spec; real road distance is ~1.3x straight line
 const PLACES = { // fixed-price trips (car). Coordinates are approximate, check before launch.
-  qarun: { name: 'قارون', label: 'قارون (ذهاب فقط)', lat: 29.4667, lng: 30.6167, fare: 120 },
-  rayan: { name: 'وادي الريان', label: 'وادي الريان (ذهاب فقط)', lat: 29.2, lng: 30.4, fare: 180 },
-  rayan_rt: { name: 'وادي الريان', label: 'وادي الريان (ذهاب وعودة مع انتظار ساعة)', lat: 29.2, lng: 30.4, fare: 250 } };
+  qarun: { name: 'قارون', label: 'قارون (ذهاب فقط)', lat: 29.4667, lng: 30.6167, fare: 110 },
+  rayan: { name: 'وادي الريان', label: 'وادي الريان (ذهاب فقط)', lat: 29.2, lng: 30.4, fare: 200 },
+  rayan_rt: { name: 'وادي الريان', label: 'وادي الريان (ذهاب وعودة مع انتظار ساعة)', lat: 29.2, lng: 30.4, fare: 300 } };
 const COMMISSION = 0.15, MIN_WALLET = 20, START_WALLET = 200; // simulated bookkeeping only, no real money
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const VT = ['car', 'moto'];
