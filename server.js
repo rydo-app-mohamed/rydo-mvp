@@ -23,7 +23,7 @@ const routes = {
     const b = await body(req);
     if (!b.phone || !b.name || !['rider', 'driver'].includes(b.role)) return send(res, 400, { error: 'بيانات ناقصة' });
     let u = Object.values(db.users).find(x => x.phone === b.phone && x.role === b.role);
-    if (!u) { u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider', online: false, car: b.car || '', plate: b.plate || '' }; db.users[u.id] = u; }
+    if (!u) { u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider' || process.env.AUTO_APPROVE === '1', online: false, car: b.car || '', plate: b.plate || '' }; db.users[u.id] = u; }
     save(); send(res, 200, { token: u.token, user: pub(u) });
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
