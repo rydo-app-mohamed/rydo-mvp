@@ -1,0 +1,13 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - إدارة</title><link rel="stylesheet" href="shared.css">
+<header><span>لوحة إدارة رايدو</span></header><main><div id="k" class="card"><input id="key" type="password" placeholder="مفتاح الإدارة"><button onclick="go()">دخول</button></div><div id="out"></div></main>
+<script>
+let K = sessionStorage.getItem('ak') || '';
+async function load() { const r = await fetch('/api/admin/data', { headers: { 'x-admin-key': K } }); if (!r.ok) { document.getElementById('k').hidden = false; return; }
+  const d = await r.json(); document.getElementById('k').hidden = true; const S = { requested: 'مطلوبة', accepted: 'مقبولة', arrived: 'وصل', started: 'شغالة', completed: 'خلصت', cancelled: 'ملغية' };
+  document.getElementById('out').innerHTML = `<div class="card">الرحلات: ${d.stats.total} - المكتملة: ${d.stats.done} - الإيراد: ${d.stats.revenue} جنيه - الركاب: ${d.riders}</div>
+  <h3>السواقين</h3><table><tr><th>الاسم</th><th>الموبايل</th><th>العربية</th><th>الحالة</th><th></th></tr>${d.drivers.map(x => `<tr><td>${x.name}</td><td>${x.phone}</td><td>${x.car} ${x.plate}</td><td>${x.approved ? (x.online ? 'أونلاين' : 'معتمد') : 'مستني'}</td><td><button onclick="m('${x.id}','${x.approved ? 'block' : 'approve'}')">${x.approved ? 'إيقاف' : 'اعتماد'}</button></td></tr>`).join('')}</table>
+  <h3>آخر الرحلات</h3><table><tr><th>الراكب</th><th>كم</th><th>الأجرة</th><th>الحالة</th></tr>${d.rides.map(x => `<tr><td>${x.riderName}</td><td>${x.km}</td><td>${x.fare}</td><td>${S[x.status]}</td></tr>`).join('')}</table>`; }
+function go() { K = document.getElementById('key').value; sessionStorage.setItem('ak', K); load(); }
+async function m(id, a) { await fetch(`/api/admin/drivers/${id}/${a}`, { method: 'POST', headers: { 'x-admin-key': K } }); load(); }
+if (K) load(); setInterval(() => K && load(), 5000);
+</script></html>
