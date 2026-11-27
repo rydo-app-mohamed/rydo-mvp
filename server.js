@@ -49,6 +49,7 @@ const routes = {
     save(); send(res, 200, { token: u.token, user: pub(u) });
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
+  'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1' }),
   'POST /api/estimate': async (req, res) => { const b = await body(req); const d = km(b.from, b.to); send(res, 200, { km: +d.toFixed(1), fares: { car: fare(d, 'car'), moto: fare(d, 'moto') }, places: Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, { label: v.label, fare: v.fare, lat: v.lat, lng: v.lng }])) }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
