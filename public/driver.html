@@ -1,14 +1,37 @@
-<!doctype html><html lang="ar" dir="rtl" class="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - سواق</title>
+<!doctype html><html lang="ar" dir="rtl" class="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - كابتن</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<body class="dark"><header><span>رايدو - سواق</span><span id="who"></span></header>
-<div id="login" hidden><main><div class="card"><b>تسجيل سواق جديد</b><input id="name" placeholder="الاسم"><input id="phone" placeholder="رقم الموبايل" inputmode="numeric"><input id="car" placeholder="نوع وموديل العربية"><input id="plate" placeholder="رقم اللوحة"><button onclick="login('driver',()=>({car:$('#car').value,plate:$('#plate').value}))">دخول</button></div></main></div>
+<body class="dark"><header><span>رايدو - كابتن</span><span id="who"></span></header>
+<div id="login" hidden><main style="background:var(--c);color:var(--d);min-height:100vh"><h1>سجّل ككابتن</h1><p class="sub">اكتب بياناتك وبيانات العربية، وهنراجع طلبك خلال ٢٤ ساعة.</p>
+<div class="card"><label>الاسم</label><input id="name" placeholder="مثال: أحمد محمد"><label>رقم الموبايل</label><input id="phone" placeholder="01012345678" inputmode="numeric">
+<div class="chips"><input id="otp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtp()">أرسل كود التأكيد</button></div>
+<div id="demo" class="demo" hidden></div>
+<label>صور البطاقة والرخصة</label>
+<div class="doc"><span>صورة البطاقة (وش)</span><span id="pv_idFront"></span><input type="file" id="f1" accept="image/*" hidden onchange="pickImage('f1','idFront',docs)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f1').click()">رفع</button></div>
+<div class="doc"><span>صورة البطاقة (ضهر)</span><span id="pv_idBack"></span><input type="file" id="f2" accept="image/*" hidden onchange="pickImage('f2','idBack',docs)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f2').click()">رفع</button></div>
+<div class="doc"><span>صورة الرخصة</span><span id="pv_license"></span><input type="file" id="f3" accept="image/*" hidden onchange="pickImage('f3','license',docs)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f3').click()">رفع</button></div>
+<label>نوع العربية</label><input id="car" placeholder="مثال: هيونداي فيرنا">
+<label>رقم العربية</label><input id="plate" placeholder="مثال: ف أ ٣٤٢١">
+<label>لون العربية</label><div class="chips" id="colors"></div>
+<label>نوع المركبة</label><div class="chips"><div class="chip on" id="vt_car" onclick="setVt('car')">ملاكي</div><div class="chip" id="vt_moto" onclick="setVt('moto')">موتوسيكل</div></div>
+<p class="hint" id="saved"></p>
+<button onclick="submitCaptain()">أرسل طلب الانضمام</button><p class="hint">عندك حساب؟ كمل بنفس الرقم والكود.</p></div><a href="index.html" class="hint">رجوع</a></main></div>
 <div id="app" hidden><div id="map"></div><main><div id="panel"></div></main></div>
 <script>const ROLE='driver';</script><script src="common.js"></script><script>
-let map, me, cur = null, myMk = null, rideMk = [], pos = null;
+let map, me, cur = null, myMk = null, rideMk = [], pos = null, docs = {}, color = 'أبيض', vtype = 'car';
+const COLORS = ['أبيض', 'أسود', 'فضي', 'أحمر', 'أزرق', 'أخضر'];
+function drawColors() { $('#colors').innerHTML = COLORS.map(c => `<div class="chip ${c === color ? 'on' : ''}" onclick="color='${c}';drawColors();sv()">${c}</div>`).join(''); sv(); }
+function setVt(t) { vtype = t; $('#vt_car').className = 'chip' + (t === 'car' ? ' on' : ''); $('#vt_moto').className = 'chip' + (t === 'moto' ? ' on' : ''); sv(); }
+function sv() { $('#saved').textContent = `المحفوظ: ${vtype === 'car' ? 'ملاكي' : 'موتوسيكل'} • لون ${color} • لوحة ${$('#plate').value || '—'}`; }
+async function submitCaptain() {
+  if (!docs.idFront || !docs.idBack || !docs.license) return alert('ارفع صورة البطاقة (وش وضهر) والرخصة');
+  if (!$('#car').value.trim() || !$('#plate').value.trim()) return alert('اكتب نوع العربية ورقمها');
+  signup({ car: $('#car').value.trim(), plate: $('#plate').value.trim(), color, vehicleType: vtype, docs });
+}
 async function init() {
-  if (!TOKEN) return $('#login').hidden = false;
-  try { me = await api('/api/me'); if (me.role !== 'driver') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
+  if (!TOKEN) { $('#login').hidden = false; drawColors(); $('#plate').oninput = sv; return; }
+  try { me = await api('/api/me'); if (me.role !== 'driver') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; $('#login').hidden = false; drawColors(); return; }
   $('#app').hidden = false; map = mkMap('map');
   if (navigator.geolocation) navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lng: p.coords.longitude }; if (me.online) api('/api/driver/location', 'POST', pos).catch(() => {});
     if (myMk) myMk.setLatLng([pos.lat, pos.lng]); else { myMk = L.circleMarker([pos.lat, pos.lng], { radius: 9 }).addTo(map); map.setView([pos.lat, pos.lng], 14); } }, () => {}, { enableHighAccuracy: true });
@@ -22,10 +45,10 @@ async function poll() {
   if (cur) {
     rideMk = [L.marker([cur.from.lat, cur.from.lng]).addTo(map).bindTooltip('الراكب', { permanent: true }), L.marker([cur.to.lat, cur.to.lng]).addTo(map).bindTooltip('الوجهة', { permanent: true })];
     const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'إنهاء الرحلة'] }[cur.status];
-    p.innerHTML = `<div class="card"><b>${ST[cur.status].replace('السواق في الطريق ليك', 'في الطريق للراكب')}</b><br>الراكب: ${cur.riderName} - <a href="tel:${cur.riderPhone}">${cur.riderPhone}</a><br>${cur.km} كم - ${cur.fare} جنيه</div>` +
+    p.innerHTML = `<div class="card"><b>${cur.status === 'accepted' ? 'في الطريق للراكب' : ST[cur.status]}</b><br>الراكب: ${cur.riderName} - <a href="tel:${cur.riderPhone}">${cur.riderPhone}</a><br>${cur.km} كم - ${cur.fare} جنيه</div>` +
       (next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : '') + `<button class="red" onclick="act('cancel')">إلغاء</button>`; return;
   }
-  let h = `<button class="${me.online ? 'red' : ''}" onclick="toggle()">${me.online ? 'أوقف الاستقبال' : 'ابدأ استقبال الرحلات'}</button>`;
+  let h = `<div class="card">${VTN[me.vehicleType] || ''} • ${me.car} ${me.color || ''} • ${me.plate}</div><button class="${me.online ? 'red' : ''}" onclick="toggle()">${me.online ? 'أوقف الاستقبال' : 'ابدأ استقبال الرحلات'}</button>`;
   if (me.online) { if (pos) await api('/api/driver/location', 'POST', pos).catch(() => {}); const list = await api('/api/rides/open');
     h += list.length ? list.map(r => `<div class="card"><b>${r.fare} جنيه</b> - ${r.km} كم ${r.away != null ? `<span class="badge">بعيد عنك ${r.away} كم</span>` : ''}<br>الراكب: ${r.riderName}<button onclick="accept('${r.id}')">اقبل الرحلة</button></div>`).join('') : '<div class="card">مفيش طلبات دلوقتي...</div>'; }
   p.innerHTML = h;
