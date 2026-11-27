@@ -25,3 +25,11 @@ table{width:100%;border-collapse:collapse;background:#fff}td,th{padding:6px;bord
 .orb{width:84px;height:84px;border-radius:50%;background:var(--g);display:flex;align-items:center;justify-content:center;margin:10px 0}.orb b{width:30px;height:30px;border-radius:50%;background:var(--c)}
 .role{border:2px solid var(--gd);border-radius:20px;padding:16px;background:#fff;margin-top:14px;display:block;text-decoration:none;color:var(--d)}
 .role.cap{background:var(--d);color:var(--c);border-color:var(--d)}
+.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd;z-index:1000}
+.tabs div{flex:1;text-align:center;padding:12px 4px;font-size:14px;font-weight:800;color:#777}.tabs div.on{color:var(--gd);border-top:3px solid var(--gd);margin-top:-1px}
+.dark .tabs{background:#2b2f33;border-color:#444}.dark .tabs div.on{color:#8fd6b4;border-color:#8fd6b4}
+body.has-tabs main{padding-bottom:80px}
+.notice{background:#fff3cd;color:#6b5400;border-radius:14px;padding:10px;margin-top:10px;font-size:14px}
+.stars span{font-size:34px;color:#ccc}.stars span.on{color:#e0a800}
+.sos{background:#c0392b}.kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee}
+textarea{width:100%;padding:12px;border:1.5px solid #d8d2c0;border-radius:14px;font-size:16px;font-family:inherit;margin-top:6px;background:var(--c2)}
