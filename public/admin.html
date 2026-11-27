@@ -1,13 +1,17 @@
-<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - إدارة</title><link rel="stylesheet" href="shared.css">
-<header><span>لوحة إدارة رايدو</span></header><main><div id="k" class="card"><input id="key" type="password" placeholder="مفتاح الإدارة"><button onclick="go()">دخول</button></div><div id="out"></div></main>
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - إدارة</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="shared.css">
+<header><span>لوحة إدارة رايدو</span></header><main><div id="k" class="card"><input id="key" type="password" placeholder="مفتاح الإدارة"><button onclick="go()">دخول</button></div><div id="out"></div><div id="docs"></div></main>
 <script>
 let K = sessionStorage.getItem('ak') || '';
+const VTN = { car: 'ملاكي', moto: 'موتوسيكل' };
 async function load() { const r = await fetch('/api/admin/data', { headers: { 'x-admin-key': K } }); if (!r.ok) { document.getElementById('k').hidden = false; return; }
   const d = await r.json(); document.getElementById('k').hidden = true; const S = { requested: 'مطلوبة', accepted: 'مقبولة', arrived: 'وصل', started: 'شغالة', completed: 'خلصت', cancelled: 'ملغية' };
   document.getElementById('out').innerHTML = `<div class="card">الرحلات: ${d.stats.total} - المكتملة: ${d.stats.done} - الإيراد: ${d.stats.revenue} جنيه - الركاب: ${d.riders}</div>
-  <h3>السواقين</h3><table><tr><th>الاسم</th><th>الموبايل</th><th>العربية</th><th>الحالة</th><th></th></tr>${d.drivers.map(x => `<tr><td>${x.name}</td><td>${x.phone}</td><td>${x.car} ${x.plate}</td><td>${x.approved ? (x.online ? 'أونلاين' : 'معتمد') : 'مستني'}</td><td><button onclick="m('${x.id}','${x.approved ? 'block' : 'approve'}')">${x.approved ? 'إيقاف' : 'اعتماد'}</button></td></tr>`).join('')}</table>
-  <h3>آخر الرحلات</h3><table><tr><th>الراكب</th><th>كم</th><th>الأجرة</th><th>الحالة</th></tr>${d.rides.map(x => `<tr><td>${x.riderName}</td><td>${x.km}</td><td>${x.fare}</td><td>${S[x.status]}</td></tr>`).join('')}</table>`; }
+  <h3>الكباتن</h3><table><tr><th>الاسم</th><th>الموبايل</th><th>المركبة</th><th>الحالة</th><th></th></tr>${d.drivers.map(x => `<tr><td>${x.name}</td><td>${x.phone}</td><td>${VTN[x.vehicleType] || ''}<br>${x.car} ${x.color || ''}<br>${x.plate}</td><td>${x.approved ? (x.online ? 'أونلاين' : 'معتمد') : 'مستني'}</td><td><button style="padding:6px;margin:2px" onclick="docs('${x.id}')">الأوراق</button><button style="padding:6px;margin:2px" onclick="m('${x.id}','${x.approved ? 'block' : 'approve'}')">${x.approved ? 'إيقاف' : 'اعتماد'}</button></td></tr>`).join('')}</table>
+  <h3>آخر الرحلات</h3><table><tr><th>الراكب</th><th>النوع</th><th>كم</th><th>الأجرة</th><th>الحالة</th></tr>${d.rides.map(x => `<tr><td>${x.riderName}</td><td>${VTN[x.vehicleType] || ''}</td><td>${x.km}</td><td>${x.fare}</td><td>${S[x.status]}</td></tr>`).join('')}</table>`; }
 function go() { K = document.getElementById('key').value; sessionStorage.setItem('ak', K); load(); }
 async function m(id, a) { await fetch(`/api/admin/drivers/${id}/${a}`, { method: 'POST', headers: { 'x-admin-key': K } }); load(); }
-if (K) load(); setInterval(() => K && load(), 5000);
+async function docs(id) { const d = await fetch('/api/admin/docs/' + id, { headers: { 'x-admin-key': K } }).then(r => r.json());
+  document.getElementById('docs').innerHTML = `<div class="card"><b>أوراق الكابتن</b> <button style="width:auto;padding:4px 10px" onclick="this.parentNode.remove()">إغلاق</button><br>${[['idFront', 'البطاقة وش'], ['idBack', 'البطاقة ضهر'], ['license', 'الرخصة']].map(([k, n]) => d[k] ? `<p>${n}</p><img src="${d[k]}" style="max-width:100%;border-radius:10px">` : '').join('')}</div>`; window.scrollTo(0, document.body.scrollHeight); }
+if (K) load(); setInterval(() => K && load(), 8000);
 </script></html>
