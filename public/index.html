@@ -1,2 +1,17 @@
-<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو</title><link rel="stylesheet" href="shared.css">
-<header><span>رايدو</span></header><main><div class="card"><a href="rider.html"><button>أنا راكب</button></a><a href="driver.html"><button class="sec" style="background:#2b2f33">أنا سواق</button></a><a href="admin.html"><button class="sec">لوحة الإدارة</button></a></div></main></html>
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="shared.css">
+<body>
+<div id="intro" class="splash"><div class="logo">رايدو</div><h2>توصيلة الفيوم</h2>
+ <div class="dots"><i id="d0"></i><i id="d1"></i><i id="d2"></i></div>
+ <div class="orb"><b></b></div><h1 id="t"></h1><h2 id="s"></h2><p id="p" class="sub"></p>
+ <button id="nx" style="max-width:420px" onclick="next()">التالي</button></div>
+<div id="roles" hidden><header><span>رايدو</span></header><main>
+ <h1>أنت هتستخدم رايدو كإيه؟</h1><p class="sub">اختار دورك. كل اختيار هيفتحلك مسار مختلف تماماً.</p>
+ <a class="role" href="rider.html"><h2>أنا راكب</h2><div>اطلب رحلة ملاكي أو موتوسيكل</div><div class="ok">سجّل برقم موبايلك وابدأ ←</div></a>
+ <a class="role cap" href="driver.html"><h2>أنا كابتن</h2><div>اشتغل مع رايدو واكسب</div><div>سجّل بياناتك وملفاتك ←</div></a>
+ <p class="hint"><a href="admin.html">لوحة الإدارة</a></p></main></div>
+<script>
+const S=[['رايدو','توصيلة الفيوم','اطلب ملاكي أو موتوسيكل من أي مكان في الفيوم بضغطة واحدة.'],['سعر واضح','قبل ما تطلب','بتشوف الأجرة قبل الطلب، من غير مفاجآت.'],['رايدو جايلك','أسرع توصيلة في الفيوم','ملاكي أو موتوسيكل لكل مراكز الفيوم، بسعر واضح قبل الطلب.']];
+let i=0;function show(){document.getElementById('t').textContent=S[i][0];document.getElementById('s').textContent=S[i][1];document.getElementById('p').textContent=S[i][2];for(let k=0;k<3;k++)document.getElementById('d'+k).className=k==i?'on':'';document.getElementById('nx').textContent=i==2?'ابدأ':'التالي';}
+function next(){if(i<2){i++;show();}else{document.getElementById('intro').hidden=true;document.getElementById('roles').hidden=false;}}show();
+</script></body></html>
