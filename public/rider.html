@@ -8,7 +8,7 @@
 <div class="chips"><input id="otp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtp()">أرسل كود التأكيد</button></div>
 <div id="demo" class="demo" hidden></div>
 <button onclick="signup()">سجّل كراكب</button><p class="hint">عندك حساب؟ كمل بنفس الرقم، هنسجلك على طول.</p></div><a href="index.html" class="hint">رجوع</a></main></div>
-<div id="app" hidden><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
+<div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_home" onclick="setTab('home')">الرئيسية</div><div id="tb_trips" onclick="setTab('trips')">رحلاتي</div><div id="tb_offers" onclick="setTab('offers')">العروض</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
 <script>const ROLE='rider';</script><script src="common.js"></script><script>
 let map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null, vt = 'car', tab = 'home', fixed = '', pay = 'cash', coupon = '', est = null, me = null, hist = [], stars = 0, ratedId = null;
@@ -22,6 +22,7 @@ async function init() {
   poll(); setInterval(poll, 3000); notices(); render();
 }
 function setPin(k, lat, lng) { pin[k] = { lat, lng }; if (mk[k]) mk[k].setLatLng([lat, lng]); else mk[k] = L.marker([lat, lng]).addTo(map).bindTooltip(k === 'from' ? 'من' : 'إلى', { permanent: true }); }
+fetch('/api/config').then(r=>r.json()).then(j=>{if(j.testMode)document.getElementById('testbar').innerHTML='<div class="testbar">نسخة تجربة: الكباتن بيتوافق عليهم تلقائي</div>'});
 async function notices() { try { const n = await api('/api/notices'); $('#notices').innerHTML = n.map(x => `<div class="notice" style="margin:8px 14px">📢 ${x.text}</div>`).join(''); } catch { } }
 function setTab(t) { tab = t; if (t === 'trips') loadHist(); render(); }
 async function loadHist() { try { hist = await api('/api/rides/history'); } catch { } render(); }
