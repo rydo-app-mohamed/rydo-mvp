@@ -1,12 +1,12 @@
 <!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - إدارة</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="shared.css?v=7">
-<header><span>لوحة إدارة رايدو</span></header><main><div id="k" class="card"><input id="key" type="password" placeholder="مفتاح الإدارة"><button onclick="go()">دخول</button></div><div id="out"></div><div id="docs"></div></main>
+<header><span>لوحة إدارة رايدو</span></header><main><div id="k" class="card"><input id="key" type="password" placeholder="مفتاح الإدارة" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')go()"><button type="button" onclick="go()">دخول</button></div><div id="out"></div><div id="docs"></div></main>
 <script>
 let K = sessionStorage.getItem('ak') || '';
 const VTN = { car: 'ملاكي', moto: 'موتوسيكل' };
-async function post(p, b) { const r = await fetch('/api/admin/' + p, { method: 'POST', headers: { 'x-admin-key': K, 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }); if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.error || 'حصل خطأ'); } load(); }
+async function post(p, b) { const r = await fetch('/api/admin/' + p, { method: 'POST', headers: { 'x-admin-key': encodeURIComponent(K), 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }); if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.error || 'حصل خطأ'); } load(); }
 const bt = 'style="padding:6px;margin:2px;width:auto"';
-async function load() { const r = await fetch('/api/admin/data', { headers: { 'x-admin-key': K } }); if (!r.ok) { document.getElementById('k').hidden = false; return; }
+async function load() { let r; try { r = await fetch('/api/admin/data', { headers: { 'x-admin-key': encodeURIComponent(K) } }); } catch (e) { return msg('مفيش اتصال بالسيرفر أو لسه بيصحى، استنى نص دقيقة وجرّب تاني'); } if (!r.ok) { document.getElementById('k').hidden = false; sessionStorage.removeItem('ak'); K = ''; return msg(r.status === 401 ? 'المفتاح غلط، اتأكد منه وجرّب تاني' : 'السيرفر بيصحى، جرّب تاني بعد شوية'); } msg('');
   const d = await r.json(); document.getElementById('k').hidden = true; const S = { requested: 'مطلوبة', accepted: 'مقبولة', arrived: 'وصل', started: 'شغالة', completed: 'خلصت', cancelled: 'ملغية' };
   const ds = x => x.rejected ? 'مرفوض' : x.approved ? (x.online ? 'أونلاين' : 'معتمد') : 'مستني';
   const keep = ['bc', 'cc', 'cd']; const sv = {}; keep.forEach(i => { const e = document.getElementById(i); if (e) sv[i] = e.value; });
@@ -21,8 +21,9 @@ async function load() { const r = await fetch('/api/admin/data', { headers: { 'x
 function credit(id) { const a = prompt('مبلغ الشحن (محفظة تجريبية)'); if (a) post('drivers/' + id + '/credit', { amount: +a }); }
 function addC() { post('coupons', { code: document.getElementById('cc').value, discount: +document.getElementById('cd').value, firstOnly: false }); }
 function bcast(to) { post('broadcast', { text: document.getElementById('bc').value, to }); document.getElementById('bc').value = ''; }
-function go() { K = document.getElementById('key').value; sessionStorage.setItem('ak', K); load(); }
-async function docs(id) { const d = await fetch('/api/admin/docs/' + id, { headers: { 'x-admin-key': K } }).then(r => r.json());
+function msg(t) { let e = document.getElementById('msg'); if (!e) { e = document.createElement('div'); e.id = 'msg'; e.className = 'notice'; document.getElementById('k').appendChild(e); } e.textContent = t; e.hidden = !t; }
+function go() { K = document.getElementById('key').value.trim(); if (!K) return msg('اكتب المفتاح الأول'); sessionStorage.setItem('ak', K); msg('بتأكد...'); load(); }
+async function docs(id) { const d = await fetch('/api/admin/docs/' + id, { headers: { 'x-admin-key': encodeURIComponent(K) } }).then(r => r.json());
   document.getElementById('docs').innerHTML = `<div class="card"><b>أوراق الكابتن</b> <button style="width:auto;padding:4px 10px" onclick="this.parentNode.remove()">إغلاق</button><br>${[['idFront', 'البطاقة وش'], ['idBack', 'البطاقة ضهر'], ['license', 'الرخصة']].map(([k, n]) => d[k] ? `<p>${n}</p><img src="${d[k]}" style="max-width:100%;border-radius:10px">` : '').join('')}</div>`; window.scrollTo(0, document.body.scrollHeight); }
 if (K) load(); setInterval(() => K && !document.activeElement.matches('input,textarea') && load(), 8000);
 </script></html>
