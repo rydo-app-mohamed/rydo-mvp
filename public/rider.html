@@ -54,10 +54,10 @@ async function render() {
   else if (last && last.status === 'cancelled') msg = '<div class="card">الرحلة اتلغت.</div>';
   else if (last && last.status === 'completed') msg = '<div class="card">شكراً ليك!</div>';
   const pl = PL(); const placeBtns = (pl.home || pl.work) ? `<div class="card"><b>أماكنك</b><div class="chips">${pl.home ? `<div class="chip" onclick="usePlace('home')">البيت</div>` : ''}${pl.work ? `<div class="chip" onclick="usePlace('work')">الشغل</div>` : ''}</div></div>` : '';
-  const fixedBtns = placeBtns + `<div class="card"><b>وجهات ثابتة</b><div class="chips" id="fx"></div></div>`;
+  const fixedBtns = placeBtns;
   if (!pin.from) return p.innerHTML = msg + homeHtml();
   if (!est) est = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.from }) }).then(r => r.json());
-  if (!pin.to && !fixed) { p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد وجهتك، أو اختار وجهة ثابتة</div>' + fixedBtns; return drawFx(est); }
+  if (!pin.to && !fixed) { p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد وجهتك</div>' + fixedBtns; return; }
   est = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.to || pin.from }) }).then(r => r.json());
   const price = fixed ? est.places[fixed].fare : est.fares[vt];
   p.innerHTML = msg + (fixed ? `<div class="card"><b>${est.places[fixed].label}</b><br>سعر ثابت ${price} جنيه (ملاكي)</div>` : `<div class="card">المسافة ${est.km} كم<div class="chips">` + ['car', 'moto'].map(t => `<div class="chip ${vt === t ? 'on' : ''}" onclick="vt='${t}';render()">${VTN[t]}<br>${est.fares[t]} جنيه</div>`).join('') + `</div></div>`) + fixedBtns +
@@ -94,8 +94,7 @@ function homeHtml() {
   return `<div class="ttl"><h1>رايح فين؟</h1><div class="hint">الفيوم، مصر</div></div>
   <input id="q" class="searchin" placeholder="🔍 دوّر على وجهتك في الفيوم" value="${qv.replace(/"/g, '')}" oninput="sq(this.value)" autocomplete="off">${qres.map((x, i) => `<div class="card kv" onclick="pickRes(${i})"><span>📍 ${x.name}<br><span class="hint">${x.full}</span></span></div>`).join('')}
   <div class="photo" style="background-image:linear-gradient(transparent 40%,rgba(0,0,0,.7)),url('${IMG}')" onclick="startPick()"><span class="pill">🗺️ خريطة الفيوم</span><button class="pill2" onclick="event.stopPropagation();startPick()">حدد الوجهة</button><div class="cap"><b>الفيوم</b><br><span>اختار مكان النزول</span></div></div>
-  <h3>وجهات أخيرة</h3>${rc.length ? rc.map((x, i) => `<div class="card kv" onclick="useRecent(${i})"><span>📍 ${x.toText || 'وجهة سابقة'}<br><span class="hint">${x.km} كم</span></span><b style="color:#2f6f52">${x.fare} جنيه</b></div>`).join('') : '<div class="card hint">وجهاتك الأخيرة هتظهر هنا بعد أول رحلة.</div>'}
-  <h3>وجهات مشهورة</h3>${pl.map(([k, v]) => `<div class="card kv" onclick="useFixed('${k}')"><span>📍 ${v.label}</span><b style="color:#2f6f52">${v.fare} جنيه</b></div>`).join('')}`;
+  <h3>وجهات أخيرة</h3>${rc.length ? rc.map((x, i) => `<div class="card kv" onclick="useRecent(${i})"><span>📍 ${x.toText || 'وجهة سابقة'}<br><span class="hint">${x.km} كم</span></span><b style="color:#2f6f52">${x.fare} جنيه</b></div>`).join('') : '<div class="card hint">وجهاتك الأخيرة هتظهر هنا بعد أول رحلة.</div>'}`;
 }
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.href = '/index.html?out=1'; }
 init();
