@@ -52,8 +52,9 @@ const limited = (req, key, max, ms) => { const k = key + (req.headers['x-forward
 const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
 const body = req => new Promise(r => { let s = ''; req.on('data', c => { s += c; if (s.length > 6e6) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch { r({}); } }); });
 const auth = req => { const t = (req.headers.authorization || '').replace('Bearer ', ''); return Object.values(db.users).find(u => u.token === t); };
-const ADMIN_KEY = (process.env.ADMIN_KEY || 'rydo-admin').trim();
-const keyOk = req => { let h = String(req.headers['x-admin-key'] || ''); try { h = decodeURIComponent(h); } catch { } return h.trim() === ADMIN_KEY; };
+const ADMIN_HASH = '069388259d705a9939c3314d881d6285bacff8539daf8e56fdc23eccc0217f66'; // sha256 of the admin key (key itself lives only in the vault)
+const sha = x => require('crypto').createHash('sha256').update(x).digest('hex');
+const keyOk = req => { let h = String(req.headers['x-admin-key'] || ''); try { h = decodeURIComponent(h); } catch { } return sha(h.trim()) === ADMIN_HASH; };
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const routes = {
