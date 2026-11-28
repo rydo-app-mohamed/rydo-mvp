@@ -1,0 +1,81 @@
+const {spawn}=require('child_process');const s=spawn('node',['server.js'],{env:{...process.env,PORT:3111,SEED_DEMO:'0',ADMIN_HASH:require('crypto').createHash('sha256').update('rydo-admin').digest('hex')},cwd:__dirname});
+const A='http://localhost:3111';const f=async(p,m='GET',b,t,h={})=>{const r=await fetch(A+p,{method:m,headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{}),...h},body:b?JSON.stringify(b):undefined});return{s:r.status,j:await r.json().catch(()=>null)}};
+const ok=(c,n)=>{console.log((c?'PASS ':'FAIL ')+n);if(!c)process.exitCode=1};const AK={'x-admin-key':'rydo-admin'};
+const img='data:image/jpeg;base64,/9j/4AAQSkZJRg==';const docs={idFront:img,idBack:img,license:img};
+setTimeout(async()=>{try{
+ok((await f('/api/otp/send','POST',{phone:'01000000001'})).j.demo_code==='1234','otp send (simulated)');
+ok((await f('/api/register','POST',{name:'x',phone:'01000000001',role:'rider',otp:'9999'})).s===400,'wrong otp rejected');
+const r=await f('/api/register','POST',{name:'راكب',phone:'01000000001',role:'rider',otp:'1234'});
+ok((await f('/api/register','POST',{name:'ك',phone:'01000000002',role:'driver',otp:'1234',car:'x',plate:'1',vehicleType:'car'})).s===400,'captain without docs rejected');
+const d=await f('/api/register','POST',{name:'كابتن',phone:'01000000002',role:'driver',otp:'1234',car:'لانسر',plate:'123',color:'أبيض',vehicleType:'car',docs});
+const m=await f('/api/register','POST',{name:'موتو',phone:'01000000003',role:'driver',otp:'1234',car:'هوندا',plate:'9',color:'أسود',vehicleType:'moto',docs});
+const rt=r.j.token,dt=d.j.token,mt=m.j.token;ok(rt&&dt&&mt,'register rider+2 captains');
+const from={lat:29.3084,lng:30.8428},to={lat:29.33,lng:30.86};
+const e=await f('/api/estimate','POST',{from,to});ok(e.j.fares.moto<e.j.fares.car,'fares by type car='+e.j.fares.car+' moto='+e.j.fares.moto);
+ok((await f('/api/rides','POST',{from,to},rt)).s===400,'ride needs vehicle type');
+const ride=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);ok(ride.j.fare===e.j.fares.car,'car ride fare');
+ok((await f('/api/rides/open','GET',null,dt)).s===403,'unapproved captain blocked');
+const a=await f('/api/admin/data','GET',null,null,AK);ok(a.j.drivers.length===2,'admin sees captains');
+const dd=await f('/api/admin/docs/'+d.j.user.id,'GET',null,null,AK);ok(dd.j.idFront&&dd.j.license,'admin sees documents');
+ok((await f('/api/admin/docs/'+d.j.user.id)).s===401,'docs need admin key');
+for(const u of[d,m])await f(`/api/admin/drivers/${u.j.user.id}/approve`,'POST',null,null,AK);
+for(const t of[dt,mt]){await f('/api/driver/online','POST',{online:true},t);await f('/api/driver/location','POST',from,t);}
+ok((await f('/api/rides/open','GET',null,mt)).j.length===0,'moto captain does not see car ride');
+ok((await f('/api/rides/open','GET',null,dt)).j.length===1,'car captain sees car ride');
+ok((await f(`/api/rides/${ride.j.id}/accept`,'POST',null,mt)).s===403,'moto captain cannot accept car ride');
+ok((await f(`/api/rides/${ride.j.id}/accept`,'POST',null,dt)).j.status==='accepted','accept');
+await f('/api/driver/location','POST',{lat:29.31,lng:30.84},dt);
+const cur=await f('/api/rides/current','GET',null,rt);ok(cur.j.driver&&cur.j.driver.loc.lat===29.31&&cur.j.driver.vehicleType==='car','rider sees captain + location');
+for(const x of['arrived','start','complete'])ok((await f(`/api/rides/${ride.j.id}/${x}`,'POST',null,dt)).s===200,x);
+const r2=await f('/api/rides','POST',{from,to,vehicleType:'moto'},rt);ok((await f('/api/rides/open','GET',null,mt)).j.length===1,'moto ride goes to moto captain');
+await f(`/api/rides/${r2.j.id}/accept`,'POST',null,mt);await f(`/api/rides/${r2.j.id}/arrived`,'POST',null,mt);await f(`/api/rides/${r2.j.id}/start`,'POST',null,mt);await f(`/api/rides/${r2.j.id}/complete`,'POST',null,mt);
+{const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);ok(q.j.share&&q.j.share.length>8,'ride has share token');const tr=await f('/api/track/'+q.j.share);ok(tr.s===200&&tr.j.status==='requested'&&!tr.j.driver,'public tracking works without login');ok((await f('/api/track/nope')).s===404,'bad track token 404');await f('/api/driver/online','POST',{online:true},dt);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},dt);await f(`/api/rides/${q.j.id}/accept`,'POST',null,dt);const cc=await f('/api/rides/current','GET',null,rt);ok(cc.j.etaMin>=1&&cc.j.awayKm>=0,'ETA and distance to captain');await f(`/api/rides/${q.j.id}/cancel`,'POST',null,rt);}
+const fin=await f('/api/admin/data','GET',null,null,AK);ok(fin.j.stats.done===2&&fin.j.stats.revenue===ride.j.fare+r2.j.fare,'admin stats');
+
+// --- new features ---
+const rr=await f('/api/register','POST',{name:'راكب٢',phone:'01000000004',role:'rider',otp:'1234'});const r2t=rr.j.token;
+ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'NOPE'},r2t)).s===400,'bad coupon rejected');
+const cr=await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RAYDO10',payment:'vodafone'},r2t);ok(cr.j.discount===10&&cr.j.fare===cr.j.fareBefore-10&&cr.j.payment==='vodafone','RAYDO10 first ride -10, vodafone recorded');
+await f(`/api/rides/${cr.j.id}/cancel`,'POST',null,r2t);
+ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RAYDO10'},r2t)).s===400,'coupon not reusable');
+const fx=await f('/api/rides','POST',{from,fixed:'rayan_rt'},r2t);ok(fx.j.fare===450&&fx.j.vehicleType==='car','fixed trip Wadi El Rayan round trip 450');
+await f(`/api/rides/${fx.j.id}/cancel`,'POST',null,r2t);
+ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:5,comment:'ممتاز'},rt)).s===200,'rating');
+ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:4},rt)).s===409,'rating only once');
+const sm=await f('/api/driver/summary','GET',null,dt);ok(sm.j.todayTrips===1&&sm.j.rating===5&&Math.abs(sm.j.wallet-(200-ride.j.fare*0.10))<0.02,'captain summary: wallet minus 15% commission, rating');
+const r3=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);await f(`/api/rides/${r3.j.id}/accept`,'POST',null,dt);
+ok((await f(`/api/rides/${r3.j.id}/sos`,'POST',null,rt)).s===200,'SOS');
+ok((await f('/api/admin/data','GET',null,null,AK)).j.sos.length===1,'admin sees SOS');
+await f(`/api/rides/${r3.j.id}/cancel`,'POST',null,rt);
+ok((await f('/api/complaints','POST',{text:'تأخير'},rt)).s===200,'complaint');
+const ad=await f('/api/admin/data','GET',null,null,AK);ok(ad.j.complaints.length===1,'admin sees complaint');
+await f('/api/admin/complaints/'+ad.j.complaints[0].id+'/resolve','POST',{},null,AK);
+await f('/api/admin/coupons','POST',{code:'EID20',discount:20},null,AK);ok((await f('/api/admin/data','GET',null,null,AK)).j.coupons.EID20.active,'admin creates coupon');
+await f('/api/admin/broadcast','POST',{to:'driver',text:'اجتماع الكباتن'},null,AK);
+ok((await f('/api/notices','GET',null,dt)).j.length===1&&(await f('/api/notices','GET',null,rt)).j.length===0,'broadcast reaches captains only');
+// low wallet
+const lw=await f('/api/register','POST',{name:'فقير',phone:'01000000005',role:'driver',otp:'1234',car:'x',plate:'2',vehicleType:'car',docs});
+await f(`/api/admin/drivers/${lw.j.user.id}/approve`,'POST',null,null,AK);
+for(let i=0;i<0;i++);
+const lwu=lw.j.token;
+await f(`/api/admin/drivers/${lw.j.user.id}/credit`,'POST',{amount:50},null,AK);
+ok((await f('/api/driver/summary','GET',null,lwu)).j.wallet===250,'admin credit adds to wallet');
+await f(`/api/admin/drivers/${lw.j.user.id}/reject`,'POST',null,null,AK);
+ok((await f('/api/me','GET',null,lwu)).j.rejected===true&&(await f('/api/rides/open','GET',null,lwu)).s===403,'rejected captain blocked');
+{const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);await f(`/api/rides/${q.j.id}/accept`,'POST',null,dt);
+ok((await f(`/api/rides/${q.j.id}/messages`,'POST',{text:'أنا قدام البيت'},rt)).j.length===1,'chat rider->captain');
+ok((await f(`/api/rides/${q.j.id}/messages`,'POST',{text:'تمام'},dt)).j.length===2,'chat captain->rider');
+ok((await f(`/api/rides/${q.j.id}/messages`,'GET',null,mt)).s===404,'stranger cannot read chat');
+for(const x of['arrived','start','complete'])await f(`/api/rides/${q.j.id}/${x}`,'POST',null,dt);
+ok((await f(`/api/rides/${q.j.id}/rate-rider`,'POST',{stars:5},dt)).s===200,'captain rates rider');
+ok((await f(`/api/rides/${q.j.id}/rate-rider`,'POST',{stars:5},dt)).s===409,'no double rider rating');
+ok((await f(`/api/rides/${q.j.id}/rate-rider`,'POST',{stars:5},rt)).s===404,'rider cannot rate rider');
+const bd=await f('/api/register','POST',{name:'x',phone:'01000000077',role:'driver',otp:'1234',car:'x',plate:'1',vehicleType:'car',docs:{idFront:'a',idBack:'b',license:'c'}});ok(bd.s===400,'non-image documents rejected');}
+{const sr=await f('/api/register','POST',{name:'راكب٣',phone:'01000000055',role:'rider',otp:'1234'});const st=sr.j.token;
+ok((await f('/api/rides','POST',{from,to,vehicleType:'car',schedAt:Date.now()+60000},st)).s===400,'scheduled ride too soon rejected');
+ok((await f('/api/rides','POST',{from,to,vehicleType:'car',schedAt:Date.now()+9*86400e3},st)).s===400,'scheduled ride too far rejected');
+const sc=await f('/api/rides','POST',{from,to,vehicleType:'car',schedAt:Date.now()+3*3600e3},st);ok(sc.s===200&&sc.j.schedAt>0,'scheduled ride created');
+const ml=await f('/api/rides/open','GET',null,dt);ok(!ml.j.some(x=>x.id===sc.j.id),'scheduled ride hidden from captains until 30 min before');
+const dd=await f('/api/admin/docs/'+'x','GET',null,null,AK);ok(dd.s===200,'admin docs endpoint ok with key');ok((await f('/api/admin/docs/x')).s===401,'docs need admin key');}
+for(const p of['/','rider.html','driver.html','admin.html','common.js'])ok((await fetch(A+'/'+p.replace(/^\//,''))).status===200,'static '+p);
+}catch(e){console.log('ERR',e);process.exitCode=1}s.kill();require('fs').rmSync(__dirname+'/data.json',{force:true})},800);
