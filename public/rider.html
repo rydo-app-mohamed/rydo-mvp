@@ -11,7 +11,7 @@
 <div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_home" onclick="setTab('home')">🚕 رحلة</div><div id="tb_trips" onclick="setTab('trips')">🕘 النشاط</div><div id="tb_offers" onclick="setTab('offers')">العروض</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
 <script>const ROLE='rider';</script><script src="common.js"></script><script>
-let map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null, vt = 'car', tab = 'home', fixed = '', pay = 'cash', coupon = '', est = null, me = null, hist = [], stars = 0, ratedId = null;
+let qv = '', qres = [], qt = null, map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null, vt = 'car', tab = 'home', fixed = '', pay = 'cash', coupon = '', est = null, me = null, hist = [], stars = 0, ratedId = null;
 document.body.classList.add('has-tabs');
 async function init() {
   if (!TOKEN) return $('#login').hidden = false;
@@ -68,7 +68,7 @@ async function render() {
 function drawFx(e) { const el = $('#fx'); if (!el || !e) return; el.innerHTML = Object.entries(e.places).map(([k, v]) => `<div class="chip ${fixed === k ? 'on' : ''}" onclick="pickFixed('${k}')">${v.label}<br>${v.fare} جنيه</div>`).join(''); }
 function pickFixed(k) { fixed = fixed === k ? '' : k; if (fixed) { const v = est.places[fixed]; setPin('to', v.lat, v.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); } else if (mk.to) { map.removeLayer(mk.to); delete mk.to; delete pin.to; step = 'to'; } render(); }
 function resetPins() { Object.values(mk).forEach(m => map.removeLayer(m)); mk = {}; pin = {}; step = 'from'; last = null; fixed = ''; render(); }
-async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to, vehicleType: vt, fixed, payment: pay, coupon: coupon.trim() }); last = null; coupon = ''; stars = 0; poll(); } catch (e) { alert(e.message); } }
+async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to, toText: pin.toText || '', vehicleType: vt, fixed, payment: pay, coupon: coupon.trim() }); last = null; coupon = ''; stars = 0; poll(); } catch (e) { alert(e.message); } }
 async function cancel() { try { await api(`/api/rides/${cur.id}/cancel`, 'POST', { reason: cur.status === 'requested' ? '' : askReason() }); } catch (e) { alert(e.message); } resetPins(); poll(); }
 async function sos() { if (!confirm('تبعت تنبيه طوارئ للإدارة؟ (لو في خطر حقيقي اتصل بالشرطة 122)')) return; try { await api(`/api/rides/${cur.id}/sos`, 'POST'); alert('اتبعت التنبيه للإدارة. لو في خطر اتصل 122'); } catch (e) { alert(e.message); } }
 async function rate() { if (!stars) return alert('اختار عدد النجوم'); try { await api(`/api/rides/${last.id}/rate`, 'POST', { stars }); ratedId = last.id; stars = 0; resetPins(); } catch (e) { alert(e.message); } }
@@ -81,14 +81,17 @@ function usePlace(k) { const q = PL()[k]; if (!q) return; fixed = ''; setPin('to
 function recents() { const seenK = new Set(), out = []; for (const x of hist) { if (x.status !== 'completed' || x.fixed) continue; const k = x.toText || (x.to.lat.toFixed(3) + ',' + x.to.lng.toFixed(3)); if (seenK.has(k)) continue; seenK.add(k); out.push(x); if (out.length === 3) break; } return out; }
 function ensureFrom() { if (!pin.from) { const c = map.getCenter(); setPin('from', c.lat, c.lng); } }
 function startPick() { ensureFrom(); step = 'to'; render(); }
-function useRecent(i) { const x = recents()[i]; ensureFrom(); fixed = ''; setPin('to', x.to.lat, x.to.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [x.to.lat, x.to.lng]]); render(); }
+function useRecent(i) { const x = recents()[i]; ensureFrom(); fixed = ''; setPin('to', x.to.lat, x.to.lng); pin.toText = x.toText || ''; map.fitBounds([[pin.from.lat, pin.from.lng], [x.to.lat, x.to.lng]]); render(); }
 function useFixed(k) { ensureFrom(); fixed = k; pickFixedNow(k); }
 function pickFixedNow(k) { const v = est.places[k]; setPin('to', v.lat, v.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); render(); }
+function sq(v) { qv = v; clearTimeout(qt); if (v.trim().length < 2 || !MBX) { qres = []; return rq(); } qt = setTimeout(async () => { try { const j = await (await fetch('https://api.mapbox.com/geocoding/v5/mapbox.places/' + encodeURIComponent(v.trim()) + '.json?access_token=' + MBX + '&country=eg&language=ar&autocomplete=true&limit=5&proximity=30.8428,29.3084&bbox=30.4,28.9,31.4,29.7')).json(); qres = (j.features || []).map(f => ({ name: f.text, full: f.place_name, lat: f.center[1], lng: f.center[0] })); } catch { qres = []; } rq(); }, 300); }
+function rq() { render(); const i = document.getElementById('q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+function pickRes(i) { const x = qres[i]; ensureFrom(); fixed = ''; setPin('to', x.lat, x.lng); pin.toText = x.name; qres = []; qv = ''; map.fitBounds([[pin.from.lat, pin.from.lng], [x.lat, x.lng]]); render(); }
 function homeHtml() {
   const rc = recents(), pl = est ? Object.entries(est.places).filter(([k]) => k !== 'rayan') : [];
   const IMG = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG/960px-Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG';
   return `<div class="ttl"><h1>رايح فين؟</h1><div class="hint">الفيوم، مصر</div></div>
-  <div class="search" onclick="startPick()">🔍 دوّر على وجهتك في الفيوم<br><span class="hint">من: موقعك على الخريطة</span></div>
+  <input id="q" class="searchin" placeholder="🔍 دوّر على وجهتك في الفيوم" value="${qv.replace(/"/g, '')}" oninput="sq(this.value)" autocomplete="off">${qres.map((x, i) => `<div class="card kv" onclick="pickRes(${i})"><span>📍 ${x.name}<br><span class="hint">${x.full}</span></span></div>`).join('')}
   <div class="photo" style="background-image:linear-gradient(transparent 40%,rgba(0,0,0,.7)),url('${IMG}')" onclick="startPick()"><span class="pill">🗺️ خريطة الفيوم</span><button class="pill2" onclick="event.stopPropagation();startPick()">حدد الوجهة</button><div class="cap"><b>الفيوم</b><br><span>اختار مكان النزول</span></div></div>
   <h3>وجهات أخيرة</h3>${rc.length ? rc.map((x, i) => `<div class="card kv" onclick="useRecent(${i})"><span>📍 ${x.toText || 'وجهة سابقة'}<br><span class="hint">${x.km} كم</span></span><b style="color:#2f6f52">${x.fare} جنيه</b></div>`).join('') : '<div class="card hint">وجهاتك الأخيرة هتظهر هنا بعد أول رحلة.</div>'}
   <h3>وجهات مشهورة</h3>${pl.map(([k, v]) => `<div class="card kv" onclick="useFixed('${k}')"><span>📍 ${v.label}</span><b style="color:#2f6f52">${v.fare} جنيه</b></div>`).join('')}`;
