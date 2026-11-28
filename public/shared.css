@@ -79,3 +79,7 @@ button,button.dk,.chip.on{background:linear-gradient(135deg,#2f7d5f,#256a50);col
 button.light{background:transparent;border:2px solid var(--g)}
 button.sec{background:#4a5056}button.red,.sos{background:#a8392d;color:var(--c)}
 .dots i.on{background:var(--g)}
+
+/* v5: opt out of Android/Chrome auto force-dark, which was recolouring the theme navy/teal */
+:root{color-scheme:only light}
+html{color-scheme:only light}
