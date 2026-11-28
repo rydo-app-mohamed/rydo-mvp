@@ -20,7 +20,7 @@
 <div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_req" onclick="setTab('req')">الطلبات</div><div id="tb_earn" onclick="setTab('earn')">أرباحي</div><div id="tb_wal" onclick="setTab('wal')">محفظتي</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
 <script>const ROLE='driver';</script><script src="common.js"></script><script>
-let tab = 'req', sum = null, hist = [];
+let toRate = null, rStars = 0, seen = new Set(), tab = 'req', sum = null, hist = [];
 let map, me, cur = null, myMk = null, rideMk = [], pos = null, docs = {}, color = 'أبيض', vtype = 'car';
 const COLORS = ['أبيض', 'أسود', 'فضي', 'أحمر', 'أزرق', 'أخضر'];
 function drawColors() { $('#colors').innerHTML = COLORS.map(c => `<div class="chip ${c === color ? 'on' : ''}" onclick="color='${c}';drawColors();sv()">${c}</div>`).join(''); sv(); }
@@ -58,16 +58,20 @@ async function poll() {
     rideMk = [L.marker([cur.from.lat, cur.from.lng]).addTo(map).bindTooltip('الراكب', { permanent: true }), L.marker([cur.to.lat, cur.to.lng]).addTo(map).bindTooltip('الوجهة', { permanent: true })];
     const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'إنهاء الرحلة'] }[cur.status];
     p.innerHTML = `<div class="card"><b>${cur.status === 'accepted' ? 'في الطريق للراكب' : ST[cur.status]}</b> ${cur.sos ? '<span class="badge" style="background:#c0392b;color:#fff">راكب بعت SOS</span>' : ''}<br>الراكب: ${cur.riderName} - <a href="tel:${cur.riderPhone}">${cur.riderPhone}</a><br>${cur.km} كم - ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})${cur.toText ? '<br>' + cur.toText : ''}</div>` +
-      (next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : '') + `<button class="red" onclick="act('cancel')">إلغاء</button>`; return;
+      chatCard(cur, 'driver') + (next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : '') + `<button class="red" onclick="act('cancel')">إلغاء</button>`; return;
   }
+  let rc = '';
+  if (toRate) rc = `<div class="card"><b>قيّم الراكب</b><div class="stars">${[1, 2, 3, 4, 5].map(i => `<span class="${i <= rStars ? 'on' : ''}" onclick="rStars=${i};poll()">★</span>`).join('')}</div><button onclick="rateRider()">ابعت</button> <button class="sec" onclick="toRate=null;poll()">تخطي</button></div>`;
   let h = `<div class="card">${VTN[me.vehicleType] || ''} • ${me.car} ${me.color || ''} • ${me.plate}<br>المحفظة: ${(me.wallet || 0).toFixed(2)} جنيه</div><button class="${me.online ? 'red' : ''}" onclick="toggle()">${me.online ? 'أوقف الاستقبال' : 'ابدأ استقبال الرحلات'}</button>`;
   if (me.online) { if (pos) await api('/api/driver/location', 'POST', pos).catch(() => {}); let list = []; try { list = await api('/api/rides/open'); } catch (e) { h += `<div class="card">${e.message}</div>`; }
+    if (list.some(r => !seen.has(r.id))) { if (seen.size || list.length) beep(); } list.forEach(r => seen.add(r.id));
     h += list.length ? list.map(r => `<div class="card"><b>${r.fare} جنيه</b> - ${r.km} كم ${r.away != null ? `<span class="badge">بعيد عنك ${r.away} كم</span>` : ''} <span class="badge">${r.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'}</span>${r.toText ? '<br>' + r.toText : ''}<br>الراكب: ${r.riderName}<button onclick="accept('${r.id}')">اقبل الرحلة</button></div>`).join('') : '<div class="card">مفيش طلبات دلوقتي...</div>'; }
-  p.innerHTML = h;
+  p.innerHTML = rc + h;
 }
+async function rateRider() { if (!rStars) return alert('اختار النجوم'); try { await api(`/api/rides/${toRate}/rate-rider`, 'POST', { stars: rStars }); } catch (e) { alert(e.message); } toRate = null; rStars = 0; poll(); }
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.reload(); }
 async function toggle() { try { await api('/api/driver/online', 'POST', { online: !me.online }); } catch (e) { alert(e.message); } poll(); }
 async function accept(id) { try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
-async function act(a) { try { await api(`/api/rides/${cur.id}/${a}`, 'POST'); } catch (e) { alert(e.message); } poll(); }
+async function act(a) { try { await api(`/api/rides/${cur.id}/${a}`, 'POST', a === 'cancel' ? { reason: askReason() } : undefined); if (a === 'complete') toRate = cur.id; } catch (e) { alert(e.message); } poll(); }
 init();
 </script></body></html>
