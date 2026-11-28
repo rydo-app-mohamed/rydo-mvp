@@ -71,3 +71,11 @@ b[style*="2f6f52"]{color:var(--mint)!important}
 a{color:var(--mint)}
 .demo{background:#3b3a2a;color:#f0e2a5}.notice{background:#3b3a2a;color:#f0e2a5}
 .leaflet-container{background:#dfe6df}
+
+/* v4: softer marble green accent everywhere (rider + captain), no bright teal */
+:root{--mint:#5aa985}
+.tabs div.on,.dark .tabs div.on{color:#7fbf9f;border-color:var(--g)}
+button,button.dk,.chip.on{background:linear-gradient(135deg,#2f7d5f,#256a50);color:var(--c);border-color:#2f7d5f}
+button.light{background:transparent;border:2px solid var(--g)}
+button.sec{background:#4a5056}button.red,.sos{background:#a8392d;color:var(--c)}
+.dots i.on{background:var(--g)}
