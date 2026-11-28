@@ -1,0 +1,51 @@
+name: Android APK
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install and add Android project
+        working-directory: mobile
+        run: |
+          npm install
+          npx cap add android
+      - name: Permissions (location, internet)
+        working-directory: mobile/android/app/src/main
+        run: |
+          sed -i 's#<application#<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <application#' AndroidManifest.xml
+          grep -n "uses-permission" AndroidManifest.xml
+      - name: App icon
+        continue-on-error: true
+        working-directory: mobile
+        run: |
+          mkdir -p assets
+          cp ../public/icons/icon-512.png assets/icon-only.png
+          cp ../public/icons/icon-512.png assets/icon-foreground.png
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#2b2f33' --iconBackgroundColorDark '#2b2f33'
+      - name: Build debug APK
+        working-directory: mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Rename
+        run: cp mobile/android/app/build/outputs/apk/debug/app-debug.apk rydo.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rydo-apk
+          path: rydo.apk
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Rydo APK ${{ github.run_number }}
+          body: Debug APK for sideloading on Android. Loads the live Rydo site.
+          files: rydo.apk
