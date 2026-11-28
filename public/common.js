@@ -17,7 +17,8 @@ async function api(p, method = 'GET', data, retried) {
   const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || (r.status === 401 ? 'انتهت الجلسة، ادخل تاني' : 'حصلت مشكلة')); e.status = r.status; throw e; } return j;
 }
 const FAYOUM = [29.3084, 30.8428];
-function mkMap(id) { const m = L.map(id).setView(FAYOUM, 13); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(m); return m; }
+let MBX = ''; const cfgP = fetch('/api/config').then(r => r.json()).then(j => { MBX = j.mapboxToken || ''; return j; }).catch(() => ({}));
+function mkMap(id) { const m = L.map(id).setView(FAYOUM, 13); const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(m); cfgP.then(() => { if (MBX) { m.removeLayer(osm); L.tileLayer('https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=' + MBX, { tileSize: 512, zoomOffset: -1, maxZoom: 19, attribution: '© Mapbox © OpenStreetMap' }).addTo(m); } }); return m; }
 async function sendOtp() {
   const phone = $('#phone').value.trim();
   try { const r = await fetch('/api/otp/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) }); const j = await r.json(); if (!r.ok) return alert(j.error);
