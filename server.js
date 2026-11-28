@@ -212,6 +212,6 @@ http.createServer(async (req, res) => {
     let f = url === '/' ? '/index.html' : url; if (f.endsWith('/')) f += 'index.html';
     const p = path.join(__dirname, 'public', path.normalize(f).replace(/^(\.\.[/\\])+/, ''));
     if (!p.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end('404'); }
-    res.writeHead(200, { 'Content-Type': mime[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res);
+    res.writeHead(200, { 'Content-Type': mime[path.extname(p)] || 'application/octet-stream', 'Cache-Control': /\.(png|webmanifest)$/.test(p) ? 'public, max-age=3600' : 'no-cache, must-revalidate' }); fs.createReadStream(p).pipe(res);
   } catch (e) { console.error(e); send(res, 500, { error: 'server' }); }
 }).listen(PORT, () => console.log('Rydo running on http://localhost:' + PORT));
