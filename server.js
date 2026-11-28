@@ -32,6 +32,8 @@ const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   return 2 * R * Math.asin(Math.sqrt(h)); };
 const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(p.min, Math.round(p.base + p.perKm * d * 1.3)); };
 const day0 = () => { const d = new Date(Date.now() + 2 * 3600e3); d.setUTCHours(0, 0, 0, 0); return d.getTime() - 2 * 3600e3; };
+const hits = {}; // simple in-memory rate limit per IP+route (anti-abuse for the free tier)
+const limited = (req, key, max, ms) => { const k = key + (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0]; const n = Date.now(); hits[k] = (hits[k] || []).filter(t => n - t < ms); if (hits[k].length >= max) return true; hits[k].push(n); return false; };
 const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
 const body = req => new Promise(r => { let s = ''; req.on('data', c => { s += c; if (s.length > 6e6) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch { r({}); } }); });
 const auth = req => { const t = (req.headers.authorization || '').replace('Bearer ', ''); return Object.values(db.users).find(u => u.token === t); };
@@ -39,8 +41,9 @@ const ADMIN_KEY = process.env.ADMIN_KEY || 'rydo-admin';
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const routes = {
-  'POST /api/otp/send': async (req, res) => { const b = await body(req); if (!/^01\d{9}$/.test(b.phone || '')) return send(res, 400, { error: 'رقم الموبايل غير صحيح' }); send(res, 200, { sent: true, demo: true, demo_code: OTP_CODE }); },
+  'POST /api/otp/send': async (req, res) => { if (limited(req, 'otp', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' }); const b = await body(req); if (!/^01\d{9}$/.test(b.phone || '')) return send(res, 400, { error: 'رقم الموبايل غير صحيح' }); send(res, 200, { sent: true, demo: true, demo_code: OTP_CODE }); },
   'POST /api/register': async (req, res) => {
+    if (limited(req, 'reg', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
     const b = await body(req);
     if (!b.phone || !b.name || !['rider', 'driver'].includes(b.role)) return send(res, 400, { error: 'بيانات ناقصة' });
     if (!/^01\d{9}$/.test(b.phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
@@ -55,6 +58,7 @@ const routes = {
       u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider' || process.env.AUTO_APPROVE === '1', online: false,
         car: b.car || '', plate: b.plate || '', color: b.color || '', vehicleType: b.role === 'driver' ? b.vehicleType : '', wallet: b.role === 'driver' ? START_WALLET : 0, tx: b.role === 'driver' ? [{ t: Date.now(), amount: START_WALLET, note: 'رصيد تجريبي' }] : [], rejected: false, ratingSum: 0, ratingCount: 0 };
       db.users[u.id] = u;
+      if (b.role === 'driver' && !['idFront', 'idBack', 'license'].every(k => /^data:image\/(jpeg|png|webp);base64,/.test(String(b.docs[k])))) return send(res, 400, { error: 'الصور لازم تكون JPG أو PNG' });
       if (b.role === 'driver') db.docs[u.id] = { idFront: String(b.docs.idFront).slice(0, 2e6), idBack: String(b.docs.idBack).slice(0, 2e6), license: String(b.docs.license).slice(0, 2e6) };
     }
     save(); send(res, 200, { token: u.token, user: pub(u) });
@@ -65,6 +69,7 @@ const routes = {
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
     const b = await body(req);
+    if (u.blockedUntil > Date.now()) return send(res, 429, { error: 'كتر الإلغاء. جرب تاني بعد ساعة' });
     if (Object.values(db.rides).some(r => r.riderId === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'عندك رحلة شغالة' });
     let vtype = b.vehicleType, to = b.to, fx = null;
     if (b.fixed) { fx = PLACES[b.fixed]; if (!fx) return send(res, 400, { error: 'وجهة غير معروفة' }); vtype = 'car'; to = { lat: fx.lat, lng: fx.lng }; }
@@ -126,7 +131,8 @@ async function action(req, res, url) {
   if ((m = url.match(/^\/api\/rides\/(\w+)\/(accept|arrived|start|complete|cancel)$/)) && req.method === 'POST') {
     const u = auth(req); const r = db.rides[m[1]]; if (!u || !r) return send(res, 404, {});
     const a = m[2];
-    if (a === 'cancel') { if (u.id !== r.riderId && u.id !== r.driverId) return send(res, 403, {}); if (['completed', 'cancelled'].includes(r.status)) return send(res, 409, {}); r.status = 'cancelled'; }
+    if (a === 'cancel') { if (u.id !== r.riderId && u.id !== r.driverId) return send(res, 403, {}); if (['completed', 'cancelled'].includes(r.status)) return send(res, 409, {}); if (u.id === r.riderId && r.status !== 'requested') { const b = await body(req); r.cancelReason = String(b.reason || '').slice(0, 100); const rc = Object.values(db.rides).filter(x => x.riderId === u.id && x.status === 'cancelled' && x.cancelledBy === 'rider' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (rc >= 3) { u.blockedUntil = Date.now() + 36e5; } } else if (u.id === r.driverId) { const b = await body(req); r.cancelReason = String(b.reason || '').slice(0, 100); }
+      r.cancelledBy = u.id === r.riderId ? 'rider' : 'driver'; r.cancelAt = Date.now(); r.status = 'cancelled'; if (u.id === r.driverId) r.driverId = r.driverId; }
     else {
       if (u.role !== 'driver' || !u.approved) return send(res, 403, { error: 'غير مسموح' });
       if (a === 'accept') { if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); r.status = 'accepted'; r.driverId = u.id; }
@@ -144,6 +150,18 @@ async function action(req, res, url) {
     const b = await body(req), st = Math.round(+b.stars);
     if (r.status !== 'completed' || r.rating || !(st >= 1 && st <= 5)) return send(res, 409, { error: 'مش ممكن التقييم' });
     r.rating = st; r.review = String(b.comment || '').slice(0, 300); const d = db.users[r.driverId]; if (d) { d.ratingSum = (d.ratingSum || 0) + st; d.ratingCount = (d.ratingCount || 0) + 1; } save(); return send(res, 200, { ok: true });
+  }
+  if ((m = url.match(/^\/api\/rides\/(\w+)\/rate-rider$/)) && req.method === 'POST') {
+    const u = auth(req); const r = db.rides[m[1]]; if (!u || !r || u.id !== r.driverId) return send(res, 404, {});
+    const b = await body(req), st = Math.round(+b.stars);
+    if (r.status !== 'completed' || r.riderRating || !(st >= 1 && st <= 5)) return send(res, 409, { error: 'مش ممكن التقييم' });
+    r.riderRating = st; const rd = db.users[r.riderId]; if (rd) { rd.ratingSum = (rd.ratingSum || 0) + st; rd.ratingCount = (rd.ratingCount || 0) + 1; } save(); return send(res, 200, { ok: true });
+  }
+  if ((m = url.match(/^\/api\/rides\/(\w+)\/messages$/))) {
+    const u = auth(req); const r = db.rides[m[1]]; if (!u || !r || (u.id !== r.riderId && u.id !== r.driverId)) return send(res, 404, {});
+    r.msgs = r.msgs || [];
+    if (req.method === 'POST') { if (!['accepted', 'arrived', 'started'].includes(r.status)) return send(res, 409, { error: 'الشات متاح أثناء الرحلة بس' }); if (limited(req, 'msg' + u.id, 30, 60000)) return send(res, 429, { error: 'بالراحة شوية' }); const b = await body(req); const t = String(b.text || '').trim().slice(0, 300); if (!t) return send(res, 400, {}); r.msgs.push({ from: u.id === r.riderId ? 'rider' : 'driver', text: t, t: Date.now() }); if (r.msgs.length > 100) r.msgs.shift(); save(); return send(res, 200, r.msgs); }
+    if (req.method === 'GET') return send(res, 200, r.msgs);
   }
   if (req.url.startsWith('/api/admin/') && req.method === 'POST' && req.headers['x-admin-key'] === ADMIN_KEY && (m = url.match(/^\/api\/admin\/(coupons|complaints|broadcast|drivers)(?:\/(\w+)(?:\/(\w+))?)?$/))) {
     const b = await body(req);
