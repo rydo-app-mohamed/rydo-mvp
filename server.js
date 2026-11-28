@@ -30,7 +30,22 @@ const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h)); };
-const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(p.min, Math.round(p.base + p.perKm * d * 1.3)); };
+const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(p.min, Math.round(p.base + p.perKm * d)); };
+const ROAD_FACTOR = 1.3, rcache = new Map();
+// Real driving distance from Mapbox Directions (free tier); falls back to straight line x ROAD_FACTOR if it fails.
+const roadKm = async (a, b) => {
+  const s = km(a, b), key = [a.lat, a.lng, b.lat, b.lng].map(x => (+x).toFixed(4)).join(',');
+  if (rcache.has(key)) return rcache.get(key);
+  let out = { km: s * ROAD_FACTOR, road: false };
+  const tk = process.env.MAPBOX_TOKEN;
+  if (tk && s > 0.05) { try {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 4000);
+    const r = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false&access_token=${tk}`, { signal: ac.signal });
+    clearTimeout(t); const j = await r.json();
+    if (j.routes && j.routes[0] && j.routes[0].distance > 0) out = { km: j.routes[0].distance / 1000, road: true };
+  } catch (e) {} }
+  if (rcache.size > 500) rcache.clear(); rcache.set(key, out); return out;
+};
 const day0 = () => { const d = new Date(Date.now() + 2 * 3600e3); d.setUTCHours(0, 0, 0, 0); return d.getTime() - 2 * 3600e3; };
 const hits = {}; // simple in-memory rate limit per IP+route (anti-abuse for the free tier)
 const limited = (req, key, max, ms) => { const k = key + (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0]; const n = Date.now(); hits[k] = (hits[k] || []).filter(t => n - t < ms); if (hits[k].length >= max) return true; hits[k].push(n); return false; };
@@ -65,7 +80,7 @@ const routes = {
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
   'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '' }),
-  'POST /api/estimate': async (req, res) => { const b = await body(req); const d = km(b.from, b.to); send(res, 200, { km: +d.toFixed(1), fares: { car: fare(d, 'car'), moto: fare(d, 'moto') }, places: Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, { label: v.label, fare: v.fare, lat: v.lat, lng: v.lng }])) }); },
+  'POST /api/estimate': async (req, res) => { const b = await body(req); const rd = await roadKm(b.from, b.to), d = rd.km; send(res, 200, { km: +d.toFixed(1), road: rd.road, fares: { car: fare(d, 'car'), moto: fare(d, 'moto') }, places: Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, { label: v.label, fare: v.fare, lat: v.lat, lng: v.lng }])) }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
     const b = await body(req);
@@ -74,7 +89,7 @@ const routes = {
     let vtype = b.vehicleType, to = b.to, fx = null;
     if (b.fixed) { fx = PLACES[b.fixed]; if (!fx) return send(res, 400, { error: 'وجهة غير معروفة' }); vtype = 'car'; to = { lat: fx.lat, lng: fx.lng }; }
     if (!VT.includes(vtype)) return send(res, 400, { error: 'اختار نوع المركبة' });
-    const d = km(b.from, to);
+    const d = (await roadKm(b.from, to)).km;
     let f = fx ? fx.fare : fare(d, vtype), discount = 0, coupon = '';
     const code = String(b.coupon || '').trim().toUpperCase();
     if (code) {
