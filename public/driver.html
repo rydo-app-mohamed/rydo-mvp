@@ -1,6 +1,6 @@
 <!doctype html><html lang="ar" dir="rtl" class="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو - كابتن</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=3">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <body class="dark"><header><span>رايدو - كابتن</span><span id="who"></span></header>
 <div id="login" hidden><main style="min-height:100vh"><h1>سجّل ككابتن</h1><p class="sub">اكتب بياناتك وبيانات العربية، وهنراجع طلبك خلال ٢٤ ساعة.</p>
@@ -19,7 +19,7 @@
 <button onclick="submitCaptain()">أرسل طلب الانضمام</button><p class="hint">عندك حساب؟ كمل بنفس الرقم والكود.</p></div><a href="index.html" class="hint">رجوع</a></main></div>
 <div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_req" onclick="setTab('req')">الطلبات</div><div id="tb_earn" onclick="setTab('earn')">أرباحي</div><div id="tb_wal" onclick="setTab('wal')">محفظتي</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
-<script>const ROLE='driver';</script><script src="common.js"></script><script>
+<script>const ROLE='driver';</script><script src="common.js?v=3"></script><script>
 let toRate = null, rStars = 0, seen = new Set(), tab = 'req', sum = null, hist = [];
 let map, me, cur = null, myMk = null, rideMk = [], pos = null, docs = {}, color = 'أبيض', vtype = 'car';
 const COLORS = ['أبيض', 'أسود', 'فضي', 'أحمر', 'أزرق', 'أخضر'];
