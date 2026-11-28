@@ -9,7 +9,7 @@
 <div id="demo" class="demo" hidden></div>
 <button onclick="signup()">سجّل كراكب</button><p class="hint">عندك حساب؟ كمل بنفس الرقم، هنسجلك على طول.</p></div><a href="index.html" class="hint">رجوع</a></main></div>
 <div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
-<div class="tabs"><div id="tb_home" onclick="setTab('home')">الرئيسية</div><div id="tb_trips" onclick="setTab('trips')">رحلاتي</div><div id="tb_offers" onclick="setTab('offers')">العروض</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
+<div class="tabs"><div id="tb_home" onclick="setTab('home')">🚕 رحلة</div><div id="tb_trips" onclick="setTab('trips')">🕘 النشاط</div><div id="tb_offers" onclick="setTab('offers')">العروض</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
 <script>const ROLE='rider';</script><script src="common.js"></script><script>
 let map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null, vt = 'car', tab = 'home', fixed = '', pay = 'cash', coupon = '', est = null, me = null, hist = [], stars = 0, ratedId = null;
 document.body.classList.add('has-tabs');
@@ -30,7 +30,7 @@ async function loadHist() { try { hist = await api('/api/rides/history'); } catc
 async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem(TK); location.reload(); return; } } if (cur) last = cur; else if (last && !['completed', 'cancelled'].includes(last.status)) { try { const h = await api('/api/rides/history'); last = h.find(x => x.id === last.id) || last; } catch { } } render(); }
 async function render() {
   ['home', 'trips', 'offers', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
-  $('#map').style.display = tab === 'home' ? 'block' : 'none'; if (tab === 'home' && map) map.invalidateSize();
+  $('#map').style.display = tab === 'home' && (pin.from || cur) ? 'block' : 'none'; if (tab === 'home' && map) map.invalidateSize();
   const p = $('#panel');
   if (tab === 'trips') return p.innerHTML = '<h2>رحلاتي</h2>' + (hist.length ? hist.map(x => `<div class="card"><b>${x.status === 'completed' ? 'خلصت' : 'اتلغت'}</b> <span class="badge">${VTN[x.vehicleType]}</span> ${x.fixed ? '<span class="badge">' + x.toText + '</span>' : ''}<br>${x.km} كم - ${x.fare} جنيه ${x.payment === 'vodafone' ? '(فودافون كاش)' : '(كاش)'}${x.discount ? '<br>خصم كوبون ' + x.coupon + ': ' + x.discount + ' جنيه' : ''}${x.rating ? '<br>تقييمك: ' + '★'.repeat(x.rating) : ''}<div class="hint">${new Date(x.created).toLocaleString('ar-EG')}</div>${x.status === 'completed' ? `<details><summary>الإيصال</summary><div class="kv"><span>رقم الرحلة</span><b>${x.id}</b></div><div class="kv"><span>الأجرة قبل الخصم</span><b>${x.fareBefore || x.fare} جنيه</b></div>${x.discount ? `<div class="kv"><span>خصم ${x.coupon}</span><b>-${x.discount} جنيه</b></div>` : ''}<div class="kv"><span>الإجمالي</span><b>${x.fare} جنيه</b></div><div class="kv"><span>الدفع</span><b>${x.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'}</b></div>${x.driver ? `<div class="kv"><span>الكابتن</span><b>${x.driver.name}</b></div><div class="kv"><span>العربية</span><b>${x.driver.car} ${x.driver.plate}</b></div>` : ''}</details>` : ''}</div>`).join('') : '<div class="card">مفيش رحلات لسه.</div>');
   if (tab === 'offers') return p.innerHTML = `<h2>العروض</h2><div class="card"><b>RAYDO10</b><br>خصم ١٠ جنيه على أول رحلة. اكتب الكود وانت بتطلب.<button onclick="coupon='RAYDO10';setTab('home')">استخدم الكود</button></div><div class="card"><b>ادعو صاحبك</b><br>كود دعوتك: <b>${me.id.slice(0, 6).toUpperCase()}</b><br><span class="hint">(عرض شكلي: مفيش تتبع للمكافأة لسه)</span><button class="light" onclick="navigator.share?navigator.share({text:'جرب رايدو، توصيلة الفيوم! كود الدعوة ${me.id.slice(0, 6).toUpperCase()} - ${location.origin}'}):alert('الكود: ${me.id.slice(0, 6).toUpperCase()}')">شارك الكود</button></div>`;
@@ -86,11 +86,12 @@ function useFixed(k) { ensureFrom(); fixed = k; pickFixedNow(k); }
 function pickFixedNow(k) { const v = est.places[k]; setPin('to', v.lat, v.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); render(); }
 function homeHtml() {
   const rc = recents(), pl = est ? Object.entries(est.places).filter(([k]) => k !== 'rayan') : [];
-  return `<div class="hero"><div class="hint" style="color:#e9e2cf">أهلاً ${me.name.split(' ')[0]} 👋</div><h1>رايح فين؟</h1><div class="hint" style="color:#e9e2cf">الفيوم</div></div>
-  <div class="search" onclick="startPick()">🔍 ابحث أو حدد وجهتك على الخريطة</div>
-  <button onclick="startPick()">حدد الوجهة</button>
-  <h3>وجهات أخيرة</h3>${rc.length ? rc.map((x, i) => `<div class="card kv" onclick="useRecent(${i})"><span>${x.toText || 'وجهة سابقة'}<br><span class="hint">${x.km} كم</span></span><b>${x.fare} جنيه</b></div>`).join('') : '<div class="card hint">وجهاتك الأخيرة هتظهر هنا بعد أول رحلة.</div>'}
-  <h3>وجهات مشهورة</h3>${pl.map(([k, v]) => `<div class="card kv" onclick="useFixed('${k}')"><span>${v.label}</span><b>${v.fare} جنيه</b></div>`).join('')}`;
+  const IMG = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG/960px-Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG';
+  return `<div class="ttl"><h1>رايح فين؟</h1><div class="hint">الفيوم، مصر</div></div>
+  <div class="search" onclick="startPick()">🔍 دوّر على وجهتك في الفيوم<br><span class="hint">من: موقعك على الخريطة</span></div>
+  <div class="photo" style="background-image:linear-gradient(transparent 40%,rgba(0,0,0,.7)),url('${IMG}')" onclick="startPick()"><span class="pill">🗺️ خريطة الفيوم</span><button class="pill2" onclick="event.stopPropagation();startPick()">حدد الوجهة</button><div class="cap"><b>الفيوم</b><br><span>اختار مكان النزول</span></div></div>
+  <h3>وجهات أخيرة</h3>${rc.length ? rc.map((x, i) => `<div class="card kv" onclick="useRecent(${i})"><span>📍 ${x.toText || 'وجهة سابقة'}<br><span class="hint">${x.km} كم</span></span><b style="color:#2f6f52">${x.fare} جنيه</b></div>`).join('') : '<div class="card hint">وجهاتك الأخيرة هتظهر هنا بعد أول رحلة.</div>'}
+  <h3>وجهات مشهورة</h3>${pl.map(([k, v]) => `<div class="card kv" onclick="useFixed('${k}')"><span>📍 ${v.label}</span><b style="color:#2f6f52">${v.fare} جنيه</b></div>`).join('')}`;
 }
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.reload(); }
 init();
