@@ -66,7 +66,7 @@ async function render() {
   drawFx(est);
 }
 function drawFx(e) { const el = $('#fx'); if (!el || !e) return; el.innerHTML = Object.entries(e.places).map(([k, v]) => `<div class="chip ${fixed === k ? 'on' : ''}" onclick="pickFixed('${k}')">${v.label}<br>${v.fare} جنيه</div>`).join(''); }
-function pickFixed(k) { fixed = fixed === k ? '' : k; if (fixed) { const v = est.places[fixed]; setPin('to', v.lat, v.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); } else if (mk.to) { map.removeLayer(mk.to); delete mk.to; delete pin.to; step = 'to'; } render(); }
+function pickFixed(k) { fixed = fixed === k ? '' : k; if (fixed) { const v = est.places[fixed]; setPin('to', v.lat, v.lng); fitTo([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); } else if (mk.to) { map.removeLayer(mk.to); delete mk.to; delete pin.to; step = 'to'; } render(); }
 function resetPins() { Object.values(mk).forEach(m => map.removeLayer(m)); mk = {}; pin = {}; step = 'from'; last = null; fixed = ''; render(); }
 async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to, toText: pin.toText || '', vehicleType: vt, fixed, payment: pay, coupon: coupon.trim() }); last = null; coupon = ''; stars = 0; poll(); } catch (e) { alert(e.message); } }
 async function cancel() { try { await api(`/api/rides/${cur.id}/cancel`, 'POST', { reason: cur.status === 'requested' ? '' : askReason() }); } catch (e) { alert(e.message); } resetPins(); poll(); }
@@ -76,17 +76,18 @@ async function complain() { try { await api('/api/complaints', 'POST', { text: $
 function shareTrip(t) { const u = location.origin + '/track.html?t=' + t; const msg = 'تابع رحلتي على رايدو: ' + u; if (navigator.share) navigator.share({ text: msg }).catch(() => { }); else { prompt('انسخ اللينك وابعته', u); } }
 const PL = () => JSON.parse(localStorage.getItem('rydo_places') || '{}');
 function savePlace(k) { const p = PL(); p[k] = pin.to; localStorage.setItem('rydo_places', JSON.stringify(p)); render(); }
-function usePlace(k) { const q = PL()[k]; if (!q) return; fixed = ''; setPin('to', q.lat, q.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [q.lat, q.lng]]); render(); }
+function usePlace(k) { const q = PL()[k]; if (!q) return; fixed = ''; setPin('to', q.lat, q.lng); fitTo([[pin.from.lat, pin.from.lng], [q.lat, q.lng]]); render(); }
 
 function recents() { const seenK = new Set(), out = []; for (const x of hist) { if (x.status !== 'completed' || x.fixed) continue; const k = x.toText || (x.to.lat.toFixed(3) + ',' + x.to.lng.toFixed(3)); if (seenK.has(k)) continue; seenK.add(k); out.push(x); if (out.length === 3) break; } return out; }
 function ensureFrom() { if (!pin.from) { const c = map.getCenter(); setPin('from', c.lat, c.lng); } }
 function startPick() { ensureFrom(); step = 'to'; render(); }
-function useRecent(i) { const x = recents()[i]; ensureFrom(); fixed = ''; setPin('to', x.to.lat, x.to.lng); pin.toText = x.toText || ''; map.fitBounds([[pin.from.lat, pin.from.lng], [x.to.lat, x.to.lng]]); render(); }
+function useRecent(i) { const x = recents()[i]; ensureFrom(); fixed = ''; setPin('to', x.to.lat, x.to.lng); pin.toText = x.toText || ''; fitTo([[pin.from.lat, pin.from.lng], [x.to.lat, x.to.lng]]); render(); }
 function useFixed(k) { ensureFrom(); fixed = k; pickFixedNow(k); }
-function pickFixedNow(k) { const v = est.places[k]; setPin('to', v.lat, v.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); render(); }
+function pickFixedNow(k) { const v = est.places[k]; setPin('to', v.lat, v.lng); fitTo([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); render(); }
+function fitTo(b) { document.getElementById('map').style.display = 'block'; map.invalidateSize(); map.fitBounds(b, { padding: [30, 30] }); setTimeout(() => map.invalidateSize(), 300); }
 function sq(v) { qv = v; clearTimeout(qt); if (v.trim().length < 2 || !MBX) { qres = []; return rq(); } qt = setTimeout(async () => { try { const j = await (await fetch('https://api.mapbox.com/geocoding/v5/mapbox.places/' + encodeURIComponent(v.trim()) + '.json?access_token=' + MBX + '&country=eg&language=ar&autocomplete=true&limit=5&proximity=30.8428,29.3084&bbox=30.4,28.9,31.4,29.7')).json(); qres = (j.features || []).map(f => ({ name: f.text, full: f.place_name, lat: f.center[1], lng: f.center[0] })); } catch { qres = []; } rq(); }, 300); }
 function rq() { render(); const i = document.getElementById('q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
-function pickRes(i) { const x = qres[i]; ensureFrom(); fixed = ''; setPin('to', x.lat, x.lng); pin.toText = x.name; qres = []; qv = ''; map.fitBounds([[pin.from.lat, pin.from.lng], [x.lat, x.lng]]); render(); }
+function pickRes(i) { const x = qres[i]; ensureFrom(); fixed = ''; setPin('to', x.lat, x.lng); pin.toText = x.name; qres = []; qv = ''; fitTo([[pin.from.lat, pin.from.lng], [x.lat, x.lng]]); render(); }
 function homeHtml() {
   const rc = recents(), pl = est ? Object.entries(est.places).filter(([k]) => k !== 'rayan') : [];
   const IMG = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG/960px-Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG';
