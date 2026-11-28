@@ -42,6 +42,7 @@ async function render() {
     if (cur.driver) h += `<br>الكابتن: ${cur.driver.name} ${cur.driver.rating ? '★' + cur.driver.rating : ''}<br>${cur.driver.car} ${cur.driver.color || ''} - لوحة ${cur.driver.plate}<br><a href="tel:${cur.driver.phone}">${cur.driver.phone}</a>`;
     if (cur.payment === 'vodafone' && cur.driver) h += `<div class="hint">الدفع: حوّل المبلغ على رقم الكابتن بفودافون كاش (تسجيل فقط، رايدو مش بتحول فلوس).</div>`;
     h += `</div>`; h += `<button class="light" onclick="shareTrip('${cur.share}')">شارك رحلتك مع حد</button>`; if (cur.driver) h += `<button class="sos" onclick="sos()">SOS طوارئ</button>`;
+    if (cur.driver) h += chatCard(cur, 'rider');
     h += `<button class="red" onclick="cancel()">إلغاء الرحلة</button>`; p.innerHTML = h;
     if (cur.driver && cur.driver.loc) { const ll = [cur.driver.loc.lat, cur.driver.loc.lng]; if (drvMk) drvMk.setLatLng(ll); else drvMk = L.circleMarker(ll, { radius: 10, color: '#2b2f33', fillColor: '#3f8f6b', fillOpacity: 1 }).addTo(map).bindTooltip('الكابتن', { permanent: true }); }
     return;
@@ -67,7 +68,7 @@ function drawFx(e) { const el = $('#fx'); if (!el || !e) return; el.innerHTML = 
 function pickFixed(k) { fixed = fixed === k ? '' : k; if (fixed) { const v = est.places[fixed]; setPin('to', v.lat, v.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); } else if (mk.to) { map.removeLayer(mk.to); delete mk.to; delete pin.to; step = 'to'; } render(); }
 function resetPins() { Object.values(mk).forEach(m => map.removeLayer(m)); mk = {}; pin = {}; step = 'from'; last = null; fixed = ''; render(); }
 async function request() { try { await api('/api/rides', 'POST', { from: pin.from, to: pin.to, vehicleType: vt, fixed, payment: pay, coupon: coupon.trim() }); last = null; coupon = ''; stars = 0; poll(); } catch (e) { alert(e.message); } }
-async function cancel() { try { await api(`/api/rides/${cur.id}/cancel`, 'POST'); } catch (e) { alert(e.message); } resetPins(); poll(); }
+async function cancel() { try { await api(`/api/rides/${cur.id}/cancel`, 'POST', { reason: cur.status === 'requested' ? '' : askReason() }); } catch (e) { alert(e.message); } resetPins(); poll(); }
 async function sos() { if (!confirm('تبعت تنبيه طوارئ للإدارة؟ (لو في خطر حقيقي اتصل بالشرطة 122)')) return; try { await api(`/api/rides/${cur.id}/sos`, 'POST'); alert('اتبعت التنبيه للإدارة. لو في خطر اتصل 122'); } catch (e) { alert(e.message); } }
 async function rate() { if (!stars) return alert('اختار عدد النجوم'); try { await api(`/api/rides/${last.id}/rate`, 'POST', { stars }); ratedId = last.id; stars = 0; resetPins(); } catch (e) { alert(e.message); } }
 async function complain() { try { await api('/api/complaints', 'POST', { text: $('#cm').value, rideId: last ? last.id : '' }); alert('وصلت شكواك، شكراً'); $('#cm').value = ''; } catch (e) { alert(e.message); } }
