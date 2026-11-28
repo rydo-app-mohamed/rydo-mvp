@@ -27,8 +27,9 @@ jobs:
           grep -n "uses-permission" AndroidManifest.xml
       - name: App icon
         run: |
-          pip install pillow
-          python3 mobile/make_icons.py mobile/android/app/src/main/res public/icons/maskable-512.png
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install pillow
+          /tmp/venv/bin/python mobile/make_icons.py mobile/android/app/src/main/res public/icons/maskable-512.png
           find mobile/android/app/src/main/res -name 'ic_launcher*' | sort
       - name: Build debug APK
         working-directory: mobile/android
