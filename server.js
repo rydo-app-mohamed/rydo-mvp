@@ -52,7 +52,7 @@ const limited = (req, key, max, ms) => { const k = key + (req.headers['x-forward
 const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
 const body = req => new Promise(r => { let s = ''; req.on('data', c => { s += c; if (s.length > 6e6) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch { r({}); } }); });
 const auth = req => { const t = (req.headers.authorization || '').replace('Bearer ', ''); return Object.values(db.users).find(u => u.token === t); };
-const ADMIN_HASH = '069388259d705a9939c3314d881d6285bacff8539daf8e56fdc23eccc0217f66'; // sha256 of the admin key (key itself lives only in the vault)
+const ADMIN_HASH = process.env.ADMIN_HASH || '069388259d705a9939c3314d881d6285bacff8539daf8e56fdc23eccc0217f66'; // sha256 of the admin key (key itself lives only in the vault)
 const sha = x => require('crypto').createHash('sha256').update(x).digest('hex');
 const keyOk = req => { let h = String(req.headers['x-admin-key'] || ''); try { h = decodeURIComponent(h); } catch { } return sha(h.trim()) === ADMIN_HASH; };
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
@@ -101,8 +101,9 @@ const routes = {
       if (c.firstOnly && Object.values(db.rides).some(x => x.riderId === u.id && x.status !== 'cancelled')) return send(res, 400, { error: 'الكوبون ده لأول رحلة بس' });
       discount = Math.min(c.discount, f); coupon = code;
     }
+    let schedAt = 0; if (b.schedAt) { schedAt = Number(b.schedAt); if (!(schedAt >= Date.now() + 14 * 60000 && schedAt <= Date.now() + 7 * 86400e3)) return send(res, 400, { error: 'ميعاد الرحلة لازم يكون بعد ربع ساعة على الأقل وفي خلال ٧ أيام' }); }
     const pm = b.payment === 'vodafone' ? 'vodafone' : 'cash';
-    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: fx ? fx.name : (b.toText || ''), km: +d.toFixed(1), vehicleType: vtype, fixed: b.fixed || '', fareBefore: f, discount, coupon, fare: f - discount, payment: pm, status: 'requested', share: id() + id(), driverId: null, created: Date.now() };
+    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: fx ? fx.name : (b.toText || ''), km: +d.toFixed(1), vehicleType: vtype, fixed: b.fixed || '', fareBefore: f, discount, coupon, fare: f - discount, payment: pm, status: 'requested', schedAt, share: id() + id(), driverId: null, created: Date.now() };
     if (coupon) u.used.push(coupon);
     db.rides[r.id] = r; save(); send(res, 200, r);
   },
@@ -116,7 +117,7 @@ const routes = {
     if (!u.approved) return send(res, 403, { error: 'حسابك مستني موافقة الإدارة' });
     if ((u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'رصيد محفظتك أقل من ٢٠ جنيه. اشحن علشان تستقبل طلبات جديدة' });
     const url = new URL(req.url, 'http://x'); const near = u.loc;
-    const list = Object.values(db.rides).filter(r => r.status === 'requested' && r.vehicleType === u.vehicleType && Date.now() - r.created < 10 * 60000)
+    const list = Object.values(db.rides).filter(r => r.status === 'requested' && r.vehicleType === u.vehicleType && (r.schedAt ? (Date.now() >= r.schedAt - 30 * 60000 && Date.now() < r.schedAt + 15 * 60000) : Date.now() - r.created < 10 * 60000))
       .map(r => ({ ...r, away: near ? +km(near, r.from).toFixed(1) : null })).sort((a, b) => (a.away ?? 0) - (b.away ?? 0));
     send(res, 200, list);
   },
@@ -193,6 +194,7 @@ async function action(req, res, url) {
   }
   if ((m = url.match(/^\/api\/admin\/docs\/(\w+)$/)) && req.method === 'GET') {
     if (!keyOk(req)) return send(res, 401, {});
+    res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
     return send(res, 200, db.docs[m[1]] || {});
   }
   if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/(approve|block|reject)$/)) && req.method === 'POST') {
