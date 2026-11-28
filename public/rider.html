@@ -93,6 +93,6 @@ function homeHtml() {
   <h3>وجهات أخيرة</h3>${rc.length ? rc.map((x, i) => `<div class="card kv" onclick="useRecent(${i})"><span>📍 ${x.toText || 'وجهة سابقة'}<br><span class="hint">${x.km} كم</span></span><b style="color:#2f6f52">${x.fare} جنيه</b></div>`).join('') : '<div class="card hint">وجهاتك الأخيرة هتظهر هنا بعد أول رحلة.</div>'}
   <h3>وجهات مشهورة</h3>${pl.map(([k, v]) => `<div class="card kv" onclick="useFixed('${k}')"><span>📍 ${v.label}</span><b style="color:#2f6f52">${v.fare} جنيه</b></div>`).join('')}`;
 }
-function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.reload(); }
+function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.href = '/index.html?out=1'; }
 init();
 </script></html>
