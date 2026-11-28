@@ -43,3 +43,10 @@ function pickImage(inputId, key, store) {
     store[key] = c.toDataURL('image/jpeg', 0.6); $('#pv_' + key).innerHTML = `<img src="${store[key]}"> <span class="ok">تم</span>`;
   }; img.src = URL.createObjectURL(f);
 }
+
+// in-app chat (simple): shows last messages, send via prompt so polling never wipes a half-typed text
+function chatCard(r, me) { const ms = r.msgs || []; return `<div class="card"><b>رسائل</b>${ms.slice(-4).map(m => `<div class="hint" style="color:#2b2f33">${m.from === me ? 'انت' : 'التاني'}: ${m.text.replace(/</g, '&lt;')}</div>`).join('')}<button class="light" onclick="sendMsg('${r.id}')">اكتب رسالة</button></div>`; }
+async function sendMsg(id) { const t = prompt('اكتب رسالتك'); if (!t) return; try { await api(`/api/rides/${id}/messages`, 'POST', { text: t }); } catch (e) { alert(e.message); } }
+const REASONS = ['غيرت رأيي', 'الانتظار طويل', 'طلبت بالغلط', 'سبب تاني'];
+function askReason() { const i = prompt('سبب الإلغاء؟\n' + REASONS.map((x, k) => (k + 1) + '- ' + x).join('\n')); return REASONS[+i - 1] || (i || ''); }
+function beep() { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(); o.connect(a.destination); o.frequency.value = 880; o.start(); setTimeout(() => o.stop(), 350); navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch { } }
