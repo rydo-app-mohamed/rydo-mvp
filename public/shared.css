@@ -83,3 +83,9 @@ button.sec{background:#4a5056}button.red,.sos{background:#a8392d;color:var(--c)}
 /* v5: opt out of Android/Chrome auto force-dark, which was recolouring the theme navy/teal */
 :root{color-scheme:only light}
 html{color-scheme:only light}
+
+/* map search overlay */
+#mapwrap{position:relative}#msb{position:absolute;top:10px;left:10px;right:10px;z-index:1200}
+.msrow{display:flex;gap:8px}.msrow input{margin:0;flex:1;box-shadow:0 2px 10px #0006}.msrow .msbtn{width:auto;margin:0;padding:0 18px}
+#mres{margin-top:6px;max-height:240px;overflow:auto;border-radius:14px}
+#mres .mi{background:var(--s);color:var(--c);padding:10px 12px;border-bottom:1px solid var(--ln);box-shadow:0 2px 8px #0005}
