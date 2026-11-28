@@ -26,13 +26,10 @@ jobs:
           sed -i 's#<application#<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <application#' AndroidManifest.xml
           grep -n "uses-permission" AndroidManifest.xml
       - name: App icon
-        continue-on-error: true
-        working-directory: mobile
         run: |
-          mkdir -p assets
-          cp ../public/icons/icon-512.png assets/icon-only.png
-          cp ../public/icons/icon-512.png assets/icon-foreground.png
-          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#2b2f33' --iconBackgroundColorDark '#2b2f33'
+          pip install pillow
+          python3 mobile/make_icons.py mobile/android/app/src/main/res public/icons/maskable-512.png
+          find mobile/android/app/src/main/res -name 'ic_launcher*' | sort
       - name: Build debug APK
         working-directory: mobile/android
         run: ./gradlew assembleDebug --no-daemon
