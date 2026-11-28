@@ -1,0 +1,13 @@
+{
+  "appId": "com.rydo.app",
+  "appName": "رايدو",
+  "webDir": "www",
+  "server": {
+    "url": "https://rydo-mvp.onrender.com",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
