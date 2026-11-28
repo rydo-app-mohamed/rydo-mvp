@@ -72,6 +72,6 @@ async function rateRider() { if (!rStars) return alert('اختار النجوم'
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.href = '/index.html?out=1'; }
 async function toggle() { try { await api('/api/driver/online', 'POST', { online: !me.online }); } catch (e) { alert(e.message); } poll(); }
 async function accept(id) { try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
-async function act(a) { try { await api(`/api/rides/${cur.id}/${a}`, 'POST', a === 'cancel' ? { reason: askReason() } : undefined); if (a === 'complete') toRate = cur.id; } catch (e) { alert(e.message); } poll(); }
+async function act(a) { let rs; if (a === 'cancel') { rs = await askReason(); if (rs === null) return; } try { await api(`/api/rides/${cur.id}/${a}`, 'POST', a === 'cancel' ? { reason: rs } : undefined); if (a === 'complete') toRate = cur.id; } catch (e) { alert(e.message); } poll(); }
 init();
 </script></body></html>
