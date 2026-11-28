@@ -19,7 +19,8 @@ async function init() {
   $('#app').hidden = false; map = mkMap('map');
   navigator.geolocation && navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 15));
   map.on('click', e => { if (cur || fixed && step === 'to') return; setPin(step, e.latlng.lat, e.latlng.lng); if (step === 'from') step = 'to'; render(); });
-  poll(); setInterval(poll, 3000); notices(); render();
+  poll(); setInterval(poll, 3000); notices(); loadHist(); fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: { lat: 29.3084, lng: 30.8428 }, to: { lat: 29.3084, lng: 30.8428 } }) }).then(x => x.json()).then(e => { est = e; render(); });
+  render();
 }
 function setPin(k, lat, lng) { pin[k] = { lat, lng }; if (mk[k]) mk[k].setLatLng([lat, lng]); else mk[k] = L.marker([lat, lng]).addTo(map).bindTooltip(k === 'from' ? 'من' : 'إلى', { permanent: true }); }
 fetch('/api/config').then(r=>r.json()).then(j=>{if(j.testMode)document.getElementById('testbar').innerHTML='<div class="testbar">نسخة تجربة: الكباتن بيتوافق عليهم تلقائي</div>'});
@@ -54,7 +55,7 @@ async function render() {
   else if (last && last.status === 'completed') msg = '<div class="card">شكراً ليك!</div>';
   const pl = PL(); const placeBtns = (pl.home || pl.work) ? `<div class="card"><b>أماكنك</b><div class="chips">${pl.home ? `<div class="chip" onclick="usePlace('home')">البيت</div>` : ''}${pl.work ? `<div class="chip" onclick="usePlace('work')">الشغل</div>` : ''}</div></div>` : '';
   const fixedBtns = placeBtns + `<div class="card"><b>وجهات ثابتة</b><div class="chips" id="fx"></div></div>`;
-  if (!pin.from) return p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد مكان الركوب</div>';
+  if (!pin.from) return p.innerHTML = msg + homeHtml();
   if (!est) est = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.from }) }).then(r => r.json());
   if (!pin.to && !fixed) { p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد وجهتك، أو اختار وجهة ثابتة</div>' + fixedBtns; return drawFx(est); }
   est = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.to || pin.from }) }).then(r => r.json());
@@ -76,6 +77,21 @@ function shareTrip(t) { const u = location.origin + '/track.html?t=' + t; const 
 const PL = () => JSON.parse(localStorage.getItem('rydo_places') || '{}');
 function savePlace(k) { const p = PL(); p[k] = pin.to; localStorage.setItem('rydo_places', JSON.stringify(p)); render(); }
 function usePlace(k) { const q = PL()[k]; if (!q) return; fixed = ''; setPin('to', q.lat, q.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [q.lat, q.lng]]); render(); }
+
+function recents() { const seenK = new Set(), out = []; for (const x of hist) { if (x.status !== 'completed' || x.fixed) continue; const k = x.toText || (x.to.lat.toFixed(3) + ',' + x.to.lng.toFixed(3)); if (seenK.has(k)) continue; seenK.add(k); out.push(x); if (out.length === 3) break; } return out; }
+function ensureFrom() { if (!pin.from) { const c = map.getCenter(); setPin('from', c.lat, c.lng); } }
+function startPick() { ensureFrom(); step = 'to'; render(); }
+function useRecent(i) { const x = recents()[i]; ensureFrom(); fixed = ''; setPin('to', x.to.lat, x.to.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [x.to.lat, x.to.lng]]); render(); }
+function useFixed(k) { ensureFrom(); fixed = k; pickFixedNow(k); }
+function pickFixedNow(k) { const v = est.places[k]; setPin('to', v.lat, v.lng); map.fitBounds([[pin.from.lat, pin.from.lng], [v.lat, v.lng]]); render(); }
+function homeHtml() {
+  const rc = recents(), pl = est ? Object.entries(est.places).filter(([k]) => k !== 'rayan') : [];
+  return `<div class="hero"><div class="hint" style="color:#e9e2cf">أهلاً ${me.name.split(' ')[0]} 👋</div><h1>رايح فين؟</h1><div class="hint" style="color:#e9e2cf">الفيوم</div></div>
+  <div class="search" onclick="startPick()">🔍 ابحث أو حدد وجهتك على الخريطة</div>
+  <button onclick="startPick()">حدد الوجهة</button>
+  <h3>وجهات أخيرة</h3>${rc.length ? rc.map((x, i) => `<div class="card kv" onclick="useRecent(${i})"><span>${x.toText || 'وجهة سابقة'}<br><span class="hint">${x.km} كم</span></span><b>${x.fare} جنيه</b></div>`).join('') : '<div class="card hint">وجهاتك الأخيرة هتظهر هنا بعد أول رحلة.</div>'}
+  <h3>وجهات مشهورة</h3>${pl.map(([k, v]) => `<div class="card kv" onclick="useFixed('${k}')"><span>${v.label}</span><b>${v.fare} جنيه</b></div>`).join('')}`;
+}
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.reload(); }
 init();
 </script></html>
