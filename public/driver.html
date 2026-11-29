@@ -10,6 +10,9 @@
 <label>صورتك الشخصية (إجبارية)</label>
 <div class="doc"><span>صورة وشك واضحة</span><span id="pv_photo"></span><input type="file" id="f0" accept="image/*" hidden onchange="pickImage('f0','photo',docs,true)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f0').click()">كاميرا / معرض</button></div>
 <p class="hint">الراكب هيشوف صورتك لما تقبل رحلته، فاختار صورة واضحة لوشك.</p>
+<label>صورة العربية من الأمام (إجبارية)</label>
+<div class="doc"><span>صورة العربية من الأمام</span><span id="pv_carPhoto"></span><input type="file" id="f5" accept="image/*" hidden onchange="pickImage('f5','carPhoto',docs)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f5').click()">كاميرا / معرض</button></div>
+<p class="hint">صوّر العربية من الأمام والرقم واضح، والراكب هيشوفها علشان يعرفها بسهولة.</p>
 <label>صور البطاقة والرخصة</label>
 <div class="doc"><span>صورة البطاقة (وش)</span><span id="pv_idFront"></span><input type="file" id="f1" accept="image/*" hidden onchange="pickImage('f1','idFront',docs)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f1').click()">رفع</button></div>
 <div class="doc"><span>صورة البطاقة (ضهر)</span><span id="pv_idBack"></span><input type="file" id="f2" accept="image/*" hidden onchange="pickImage('f2','idBack',docs)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f2').click()">رفع</button></div>
@@ -22,7 +25,7 @@
 <button onclick="submitCaptain()">أرسل طلب الانضمام</button><p class="hint">عندك حساب؟ كمل بنفس الرقم والكود.</p></div><a href="index.html" class="hint">رجوع</a></main></div>
 <div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_req" onclick="setTab('req')">الطلبات</div><div id="tb_earn" onclick="setTab('earn')">أرباحي</div><div id="tb_wal" onclick="setTab('wal')">محفظتي</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
-<script>const ROLE='driver';</script><script src="common.js?v=4"></script><script>
+<script>const ROLE='driver';</script><script src="common.js?v=5"></script><script>
 let seen = new Set(), tab = 'req', sum = null, hist = [], MINW = 20, MINFIRST = 100;
 let map, me, cur = null, myMk = null, rideMk = [], pos = null, docs = {}, color = 'أبيض', vtype = 'car';
 const COLORS = ['أبيض', 'أسود', 'فضي', 'أحمر', 'أزرق', 'أخضر'];
@@ -31,9 +34,10 @@ function setVt(t) { vtype = t; $('#vt_car').className = 'chip' + (t === 'car' ? 
 function sv() { $('#saved').textContent = `المحفوظ: ${vtype === 'car' ? 'ملاكي' : 'موتوسيكل'} • لون ${color} • لوحة ${$('#plate').value || '—'}`; }
 async function submitCaptain() {
   if (!docs.photo) return alert('ارفع صورتك الشخصية');
+  if (!docs.carPhoto) return alert('ارفع صورة العربية من الأمام');
   if (!docs.idFront || !docs.idBack || !docs.license) return alert('ارفع صورة البطاقة (وش وضهر) والرخصة');
   if (!$('#car').value.trim() || !$('#plate').value.trim()) return alert('اكتب نوع العربية ورقمها');
-  signup({ car: $('#car').value.trim(), plate: $('#plate').value.trim(), color, vehicleType: vtype, photo: docs.photo, docs: { idFront: docs.idFront, idBack: docs.idBack, license: docs.license } });
+  signup({ car: $('#car').value.trim(), plate: $('#plate').value.trim(), color, vehicleType: vtype, photo: docs.photo, carPhoto: docs.carPhoto, docs: { idFront: docs.idFront, idBack: docs.idBack, license: docs.license } });
 }
 async function init() {
   if (!TOKEN) { $('#login').hidden = false; drawColors(); $('#plate').oninput = sv; return; }
@@ -57,7 +61,7 @@ async function poll() {
   if (tab !== 'req') { try { sum = await api('/api/driver/summary'); if (tab === 'me') hist = await api('/api/rides/history'); } catch { } }
   if (tab === 'earn') return p.innerHTML = `<h2>أرباحي اليوم</h2><div class="card"><div class="kv"><span>عدد الرحلات</span><b>${sum.todayTrips}</b></div><div class="kv"><span>إجمالي الأجرة</span><b>${sum.todayGross} جنيه</b></div><div class="kv"><span>صافي ربحك (بعد عمولة ١٠٪)</span><b>${sum.todayNet.toFixed(2)} جنيه</b></div><div class="kv"><span>تقييمك</span><b>${sum.rating ? '★' + sum.rating + ' (' + sum.ratingCount + ')' : 'لسه مفيش'}</b></div></div>`;
   if (tab === 'wal') return p.innerHTML = `<h2>محفظتي</h2><div class="card"><div class="kv"><span>الرصيد الحالي</span><b>${sum.wallet.toFixed(2)} جنيه</b></div><p class="hint">أول شحن لمحفظتك لازم يكون ${sum.minFirstTopup || MINFIRST} جنيه على الأقل، وبعد كده ينفع أي مبلغ. رايدو بتخصم ١٠٪ من كل رحلة، ولو الرصيد قل عن ${sum.minWallet} جنيه مش هتوصلك طلبات جديدة. الشحن بيتم من الإدارة (محفظة تجريبية، مفيش فلوس حقيقية).</p><button class="light" onclick="askTopup()">اطلب شحن المحفظة من الإدارة</button></div><h3>السجل</h3>` + (sum.tx.map(x => `<div class="card kv"><span>${x.note}</span><b><span dir="ltr">${x.amount > 0 ? '+' : ''}${x.amount}</span> جنيه</b></div>`).join('') || '');
-  if (tab === 'me') return p.innerHTML = `<h2>حسابي</h2><div class="card"><div style="display:flex;justify-content:center;margin-bottom:10px">${avatarHtml(me, 92)}</div><div class="kv"><span>الاسم</span><b>${me.name}</b></div><div class="kv"><span>الموبايل</span><b>${me.phone}</b></div><div class="kv"><span>المركبة</span><b>${VTN[me.vehicleType]} ${me.car} ${me.color || ''}</b></div><div class="kv"><span>اللوحة</span><b>${me.plate}</b></div><div class="kv"><span>التقييم</span><b>${me.rating ? '★' + me.rating : '—'}</b></div></div><h3>آخر رحلاتي</h3>` + (hist.map(x => `<div class="card">${x.status === 'completed' ? 'خلصت' : 'اتلغت'} - ${x.km} كم - ${x.fare} جنيه ${x.rating ? '★' + x.rating : ''}</div>`).join('') || '<div class="card">مفيش رحلات لسه.</div>') + `<button class="sec" onclick="logout()">تسجيل خروج</button>`;
+  if (tab === 'me') return p.innerHTML = `<h2>حسابي</h2><div class="card"><div style="display:flex;justify-content:center;margin-bottom:10px">${avatarHtml(me, 92)}</div><div style="display:flex;justify-content:center;margin-bottom:10px">${carThumbHtml(me, 84)}</div><div class="kv"><span>الاسم</span><b>${me.name}</b></div><div class="kv"><span>الموبايل</span><b>${me.phone}</b></div><div class="kv"><span>المركبة</span><b>${VTN[me.vehicleType]} ${me.car} ${me.color || ''}</b></div><div class="kv"><span>اللوحة</span><b>${me.plate}</b></div><div class="kv"><span>التقييم</span><b>${me.rating ? '★' + me.rating : '—'}</b></div></div><h3>آخر رحلاتي</h3>` + (hist.map(x => `<div class="card">${x.status === 'completed' ? 'خلصت' : 'اتلغت'} - ${x.km} كم - ${x.fare} جنيه ${x.rating ? '★' + x.rating : ''}</div>`).join('') || '<div class="card">مفيش رحلات لسه.</div>') + `<button class="sec" onclick="logout()">تسجيل خروج</button>`;
   if (cur) {
     rideMk = [L.marker([cur.from.lat, cur.from.lng]).addTo(map).bindTooltip('الراكب', { permanent: true }), L.marker([cur.to.lat, cur.to.lng]).addTo(map).bindTooltip('الوجهة', { permanent: true })];
     const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'إنهاء الرحلة'] }[cur.status];
