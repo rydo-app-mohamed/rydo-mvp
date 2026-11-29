@@ -18,7 +18,7 @@ async function load() { let r; try { r = await fetch('/api/admin/data', { header
   <h3>إشعار للجميع</h3><div class="card"><textarea id="bc" rows="2" placeholder="نص الإشعار"></textarea><div class="chips"><div class="chip" onclick="bcast('all')">الكل</div><div class="chip" onclick="bcast('driver')">الكباتن</div><div class="chip" onclick="bcast('rider')">الركاب</div></div></div>
   <h3>آخر الرحلات</h3><table><tr><th>الراكب</th><th>النوع</th><th>كم</th><th>الأجرة</th><th>الحالة</th></tr>${d.rides.map(x => `<tr><td>${x.riderName}</td><td>${VTN[x.vehicleType] || ''}</td><td>${x.km}</td><td>${x.fare}</td><td>${S[x.status]}${x.sos ? ' SOS' : ''}</td></tr>`).join('')}</table>`;
   keep.forEach(i => { const e = document.getElementById(i); if (e && sv[i]) e.value = sv[i]; }); }
-function credit(id) { const a = prompt('مبلغ الشحن (محفظة تجريبية)'); if (a) post('drivers/' + id + '/credit', { amount: +a }); }
+function credit(id) { const a = prompt('مبلغ الشحن (محفظة تجريبية)\nأول شحن للكابتن لازم ١٠٠ جنيه على الأقل، وبعد كده أي مبلغ.'); if (a) post('drivers/' + id + '/credit', { amount: +a }); }
 function addC() { post('coupons', { code: document.getElementById('cc').value, discount: +document.getElementById('cd').value, firstOnly: false }); }
 function bcast(to) { post('broadcast', { text: document.getElementById('bc').value, to }); document.getElementById('bc').value = ''; }
 function msg(t) { let e = document.getElementById('msg'); if (!e) { e = document.createElement('div'); e.id = 'msg'; e.className = 'notice'; document.getElementById('k').appendChild(e); } e.textContent = t; e.hidden = !t; }
