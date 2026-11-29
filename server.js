@@ -56,11 +56,13 @@ const routes = {
     if (b.resume && !u) return send(res, 401, {});
     if (!u) {
       if (b.role === 'driver') {
+        if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(String(b.photo || ''))) return send(res, 400, { error: 'لازم ترفع صورتك الشخصية (JPG أو PNG)' });
+        if (String(b.photo).length > 400000) return send(res, 400, { error: 'الصورة الشخصية كبيرة، اختار صورة تانية' });
         if (!VT.includes(b.vehicleType) || !b.car || !b.plate) return send(res, 400, { error: 'اكمل بيانات العربية' });
         if (!b.docs || !b.docs.idFront || !b.docs.idBack || !b.docs.license) return send(res, 400, { error: 'لازم ترفع صورة البطاقة (وش وضهر) والرخصة' });
       }
       u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider' || process.env.AUTO_APPROVE === '1', online: false,
-        car: b.car || '', plate: b.plate || '', color: b.color || '', vehicleType: b.role === 'driver' ? b.vehicleType : '', wallet: START_WALLET, tx: [], rejected: false, ratingSum: 0, ratingCount: 0 };
+        car: b.car || '', plate: b.plate || '', color: b.color || '', vehicleType: b.role === 'driver' ? b.vehicleType : '', wallet: START_WALLET, tx: [], rejected: false, ratingSum: 0, ratingCount: 0, photo: b.role === 'driver' ? String(b.photo) : '' };
       db.users[u.id] = u;
       if (b.role === 'driver' && !['idFront', 'idBack', 'license'].every(k => /^data:image\/(jpeg|png|webp);base64,/.test(String(b.docs[k])))) return send(res, 400, { error: 'الصور لازم تكون JPG أو PNG' });
       if (b.role === 'driver') db.docs[u.id] = { idFront: String(b.docs.idFront).slice(0, 2e6), idBack: String(b.docs.idBack).slice(0, 2e6), license: String(b.docs.license).slice(0, 2e6) };
@@ -135,12 +137,13 @@ const routes = {
       rides: rides.slice(-50).reverse(), stats: { total: rides.length, done: rides.filter(r => r.status === 'completed').length, revenue: rides.filter(r => r.status === 'completed').reduce((s, r) => s + r.fare, 0) } });
   },
 };
-const pub = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: u.wallet, rejected: u.rejected, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
-const wd0 = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
+const pub = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: u.wallet, rejected: u.rejected, hasPhoto: !!u.photo, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
+const wd0 = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { id: d.id, hasPhoto: !!d.photo, name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
 const withDriver = r => { const o = wd0(r); if (o.driver && o.driver.loc && ['accepted', 'arrived', 'started'].includes(o.status)) { const d = km(o.driver.loc, o.status === 'started' ? o.to : o.from) * 1.3; o.awayKm = +d.toFixed(1); o.etaMin = Math.max(1, Math.round(d / 30 * 60)); } return o; }; // ETA is a rough estimate: straight line x1.3 at 30 km/h
 
 async function action(req, res, url) {
   let m;
+  if ((m = url.match(/^\/api\/avatar\/(\w+)$/)) && req.method === 'GET') { const d = db.users[m[1]]; const mm = d && d.role === 'driver' && /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(d.photo || ''); if (!mm) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' }); return res.end(Buffer.from(mm[2], 'base64')); }
   if ((m = url.match(/^\/api\/track\/(\w+)$/)) && req.method === 'GET') { const r = Object.values(db.rides).find(x => x.share === m[1]); if (!r) return send(res, 404, { error: 'اللينك مش صحيح' }); const w = withDriver(r); return send(res, 200, { status: w.status, from: w.from, to: w.to, toText: w.toText, etaMin: w.etaMin, awayKm: w.awayKm, driver: w.driver ? { name: w.driver.name.split(' ')[0], car: w.driver.car, color: w.driver.color, plate: w.driver.plate, loc: w.driver.loc } : null }); }
   if ((m = url.match(/^\/api\/rides\/(\w+)\/(accept|arrived|start|complete|cancel)$/)) && req.method === 'POST') {
     const u = auth(req); const r = db.rides[m[1]]; if (!u || !r) return send(res, 404, {});
@@ -185,7 +188,7 @@ async function action(req, res, url) {
   if ((m = url.match(/^\/api\/admin\/docs\/(\w+)$/)) && req.method === 'GET') {
     if (!keyOk(req)) return send(res, 401, {});
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
-    return send(res, 200, db.docs[m[1]] || {});
+    return send(res, 200, { ...(db.docs[m[1]] || {}), photo: (db.users[m[1]] && db.users[m[1]].photo) || '' });
   }
   if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/(approve|block|reject)$/)) && req.method === 'POST') {
     if (!keyOk(req)) return send(res, 401, {});
