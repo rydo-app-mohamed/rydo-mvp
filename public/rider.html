@@ -10,7 +10,7 @@
 <button onclick="signup()">سجّل كراكب</button><p class="hint">عندك حساب؟ كمل بنفس الرقم، هنسجلك على طول.</p></div><a href="index.html" class="hint">رجوع</a></main></div>
 <div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="mapwrap"><div id="map"></div><div id="msb" hidden><div class="msrow"><input id="mq" placeholder="🔍 اكتب المكان اللي رايحله" oninput="msq(this.value)" onkeydown="if(event.key==='Enter')msGo()" autocomplete="off"><button class="msbtn" onclick="msGo()">بحث</button></div><div id="mres"></div></div></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_home" onclick="setTab('home')">🚕 رحلة</div><div id="tb_trips" onclick="setTab('trips')">🕘 النشاط</div><div id="tb_offers" onclick="setTab('offers')">العروض</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
-<script>const ROLE='rider';</script><script src="common.js?v=3"></script><script>
+<script>const ROLE='rider';</script><script src="common.js?v=4"></script><script>
 let qv = '', qres = [], qt = null, map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null, vt = 'car', tab = 'home', pay = 'cash', coupon = '', est = null, me = null, hist = [], stars = 0, ratedId = null, sched = '';
 document.body.classList.add('has-tabs');
 async function init() {
@@ -41,7 +41,7 @@ async function render() {
     if (cur.discount) h += `<br>خصم ${cur.coupon}: ${cur.discount} جنيه`;
     if (cur.sos) h += ' <span class="badge" style="background:#a8392d;color:#fff">تم إبلاغ الإدارة عن الطوارئ</span>';
     if (cur.etaMin) h += `<br><b>${cur.status === 'started' ? 'الوصول للوجهة' : 'الكابتن هيوصلك'} تقريباً بعد ${cur.etaMin} دقيقة</b> (${cur.awayKm} كم)`;
-    if (cur.driver) h += `<br>الكابتن: ${cur.driver.name} ${cur.driver.rating ? '★' + cur.driver.rating : ''}<br>${cur.driver.car} ${cur.driver.color || ''} - لوحة ${cur.driver.plate}<br><a href="tel:${cur.driver.phone}">${cur.driver.phone}</a>`;
+    if (cur.driver) h += `<div style="display:flex;align-items:center;gap:12px;margin-top:10px">${avatarHtml(cur.driver, 72)}<div><b>الكابتن: ${cur.driver.name}</b> ${cur.driver.rating ? '★' + cur.driver.rating : ''}<br>${cur.driver.car} ${cur.driver.color || ''} - لوحة ${cur.driver.plate}<br><a href="tel:${cur.driver.phone}">${cur.driver.phone}</a></div></div>`;
     if (cur.payment === 'vodafone' && cur.driver) h += `<div class="hint">الدفع: حوّل المبلغ على رقم الكابتن بفودافون كاش (تسجيل فقط، رايدو مش بتحول فلوس).</div>`;
     h += `</div>`; h += `<button class="light" onclick="shareTrip('${cur.share}')">شارك رحلتك مع حد</button>`; if (cur.driver) h += `<button class="sos" onclick="sos()">SOS طوارئ</button>`;
     if (cur.driver) h += chatCard(cur, 'rider');
