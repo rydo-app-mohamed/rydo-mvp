@@ -2,9 +2,10 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const DB = path.join(__dirname, 'data.json');
-let db = { users: {}, rides: {}, docs: {}, complaints: [], coupons: { RAYDO10: { discount: 10, active: true, firstOnly: true } }, notices: [] };
+let db = { users: {}, rides: {}, docs: {}, complaints: [], coupons: { RYDO10: { discount: 10, active: true, firstOnly: true } }, notices: [] };
 try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
-db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.coupons = db.coupons || { RAYDO10: { discount: 10, active: true, firstOnly: true } };
+db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.coupons = db.coupons || { RYDO10: { discount: 10, active: true, firstOnly: true } };
+if (db.coupons.RAYDO10 && !db.coupons.RYDO10) { db.coupons.RYDO10 = db.coupons.RAYDO10; delete db.coupons.RAYDO10; }
 const save = () => fs.writeFileSync(DB, JSON.stringify(db));
 const id = () => crypto.randomBytes(6).toString('hex');
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
@@ -72,10 +73,11 @@ const routes = {
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
   'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '', minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP }),
-  'POST /api/estimate': async (req, res) => { const b = await body(req); const rd = await roadKm(b.from, b.to), d = rd.km; send(res, 200, { km: +d.toFixed(1), road: rd.road, fares: { car: fare(d, 'car'), moto: fare(d, 'moto') }, places: Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, { label: v.label, fare: v.fare, lat: v.lat, lng: v.lng }])) }); },
+  'POST /api/estimate': async (req, res) => { const b = await body(req); if (!b.from || !b.to || typeof b.from.lat !== 'number' || typeof b.to.lat !== 'number') return send(res, 400, { error: 'حدد مكان الانطلاق والوجهة' }); const rd = await roadKm(b.from, b.to), d = rd.km; send(res, 200, { km: +d.toFixed(1), road: rd.road, fares: { car: fare(d, 'car'), moto: fare(d, 'moto') }, places: Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, { label: v.label, fare: v.fare, lat: v.lat, lng: v.lng }])) }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
     const b = await body(req);
+    if (!b.from || !b.to || typeof b.from.lat !== 'number' || typeof b.from.lng !== 'number' || typeof b.to.lat !== 'number' || typeof b.to.lng !== 'number') return send(res, 400, { error: 'حدد مكان الانطلاق والوجهة' });
     if (u.blockedUntil > Date.now()) return send(res, 429, { error: 'كتر الإلغاء. جرب تاني بعد ساعة' });
     if (Object.values(db.rides).some(r => r.riderId === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'عندك رحلة شغالة' });
     let vtype = b.vehicleType, to = b.to, fx = null;
@@ -99,6 +101,15 @@ const routes = {
   },
   'GET /api/rides/current': async (req, res) => {
     const u = auth(req); if (!u) return send(res, 401, {});
+    // Captains stop seeing an unaccepted ride 10 minutes after it is created (15 after a scheduled time), so close it
+    // instead of leaving the rider stuck on a ride nobody can accept.
+    const now = Date.now(); let changed = false;
+    for (const x of Object.values(db.rides)) {
+      if (x.status !== 'requested' || x.driverId) continue;
+      const limit = x.schedAt ? Math.max(x.schedAt + 15 * 60000, x.created + 10 * 60000) : x.created + 10 * 60000;
+      if (now > limit) { x.status = 'cancelled'; x.cancelledBy = 'system'; x.cancelReason = 'مفيش كابتن متاح'; x.cancelAt = now; changed = true; }
+    }
+    if (changed) save();
     const r = Object.values(db.rides).filter(x => (u.role === 'rider' ? x.riderId : x.driverId) === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(x.status)).pop();
     send(res, 200, r ? withDriver(r) : null);
   },
@@ -120,7 +131,7 @@ const routes = {
     send(res, 200, { wallet: u.wallet || 0, minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP, toppedUp: (u.tx || []).some(x => x.amount > 0), todayTrips: mine.length, todayGross: mine.reduce((s, x) => s + x.fare, 0), todayNet: mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
   },
   'GET /api/notices': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, db.notices.filter(n => (n.to === 'all' || n.to === u.role) && Date.now() - n.t < 86400e3).slice(-3).reverse()); },
-  'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
+  'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, phone: u.phone, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
   'GET /api/admin/data': async (req, res) => {
     if (!keyOk(req)) return send(res, 401, {});
     const rides = Object.values(db.rides);
@@ -143,7 +154,7 @@ async function action(req, res, url) {
       r.cancelledBy = u.id === r.riderId ? 'rider' : 'driver'; r.cancelAt = Date.now(); r.status = 'cancelled'; if (u.id === r.driverId) r.driverId = r.driverId; }
     else {
       if (u.role !== 'driver' || !u.approved) return send(res, 403, { error: 'غير مسموح' });
-      if (a === 'accept') { if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); r.status = 'accepted'; r.driverId = u.id; }
+      if (a === 'accept') { if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); if ((u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات' }); r.status = 'accepted'; r.driverId = u.id; }
       else if (r.driverId !== u.id) return send(res, 403, {});
       else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
       else if (a === 'start' && r.status === 'arrived') r.status = 'started';
