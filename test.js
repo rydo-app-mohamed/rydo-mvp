@@ -40,10 +40,10 @@ const fin=await f('/api/admin/data','GET',null,null,AK);ok(fin.j.stats.done===2&
 // --- new features ---
 const rr=await f('/api/register','POST',{name:'راكب٢',phone:'01000000004',role:'rider',otp:'1234'});const r2t=rr.j.token;
 ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'NOPE'},r2t)).s===400,'bad coupon rejected');
-const cr=await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RAYDO10',payment:'vodafone'},r2t);ok(cr.j.discount===10&&cr.j.fare===cr.j.fareBefore-10&&cr.j.payment==='vodafone','RAYDO10 first ride -10, vodafone recorded');
+const cr=await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RYDO10',payment:'vodafone'},r2t);ok(cr.j.discount===10&&cr.j.fare===cr.j.fareBefore-10&&cr.j.payment==='vodafone','RYDO10 first ride -10, vodafone recorded');
 await f(`/api/rides/${cr.j.id}/cancel`,'POST',null,r2t);
-ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RAYDO10'},r2t)).s===400,'coupon not reusable');
-const fx=await f('/api/rides','POST',{from,fixed:'rayan_rt'},r2t);ok(fx.j.fare===450&&fx.j.vehicleType==='car','fixed trip Wadi El Rayan round trip 450');
+ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RYDO10'},r2t)).s===400,'coupon not reusable');
+const qe=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}});const fx=await f('/api/rides','POST',{from,to:{lat:29.39162,lng:30.49765},vehicleType:'car'},r2t);ok(fx.j.fare===qe.j.fares.car&&!fx.j.fixed,'Qarun priced by distance, no fixed fare');
 await f(`/api/rides/${fx.j.id}/cancel`,'POST',null,r2t);
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:5,comment:'ممتاز'},rt)).s===200,'rating');
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:4},rt)).s===409,'rating only once');
@@ -63,8 +63,8 @@ const lw=await f('/api/register','POST',{name:'فقير',phone:'01000000005',rol
 await f(`/api/admin/drivers/${lw.j.user.id}/approve`,'POST',null,null,AK);
 for(let i=0;i<0;i++);
 const lwu=lw.j.token;
-await f(`/api/admin/drivers/${lw.j.user.id}/credit`,'POST',{amount:50},null,AK);
-ok((await f('/api/driver/summary','GET',null,lwu)).j.wallet===50,'admin credit adds to wallet');
+await f(`/api/admin/drivers/${lw.j.user.id}/credit`,'POST',{amount:100},null,AK);
+ok((await f('/api/driver/summary','GET',null,lwu)).j.wallet===100,'admin credit (first top-up 100) adds to wallet');
 await f(`/api/admin/drivers/${lw.j.user.id}/reject`,'POST',null,null,AK);
 ok((await f('/api/me','GET',null,lwu)).j.rejected===true&&(await f('/api/rides/open','GET',null,lwu)).s===403,'rejected captain blocked');
 {const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);await f(`/api/rides/${q.j.id}/accept`,'POST',null,dt);
