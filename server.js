@@ -13,7 +13,7 @@ const PLACES = { // fixed-price trips (car). Coordinates are approximate, check 
   qarun: { name: 'قارون', label: 'قارون (ذهاب فقط)', lat: 29.4667, lng: 30.6167, fare: 150 },
   rayan: { name: 'وادي الريان', label: 'وادي الريان (ذهاب فقط)', lat: 29.2, lng: 30.4, fare: 350 },
   rayan_rt: { name: 'وادي الريان', label: 'وادي الريان (ذهاب وعودة مع انتظار ساعة)', lat: 29.2, lng: 30.4, fare: 450 } };
-const COMMISSION = 0.10, MIN_WALLET = 20, START_WALLET = 0; // simulated bookkeeping only, no real money. Captains must be topped up to MIN_WALLET before receiving requests.
+const COMMISSION = 0.10, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const VT = ['car', 'moto'];
 const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
@@ -71,7 +71,7 @@ const routes = {
     save(); send(res, 200, { token: u.token, user: pub(u) });
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
-  'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '', minWallet: MIN_WALLET }),
+  'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '', minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP }),
   'POST /api/estimate': async (req, res) => { const b = await body(req); const rd = await roadKm(b.from, b.to), d = rd.km; send(res, 200, { km: +d.toFixed(1), road: rd.road, fares: { car: fare(d, 'car'), moto: fare(d, 'moto') }, places: Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, { label: v.label, fare: v.fare, lat: v.lat, lng: v.lng }])) }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
@@ -117,7 +117,7 @@ const routes = {
   'GET /api/driver/summary': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
     const t0 = day0(), mine = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'completed' && (x.done || 0) >= t0);
-    send(res, 200, { wallet: u.wallet || 0, minWallet: MIN_WALLET, todayTrips: mine.length, todayGross: mine.reduce((s, x) => s + x.fare, 0), todayNet: mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
+    send(res, 200, { wallet: u.wallet || 0, minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP, toppedUp: (u.tx || []).some(x => x.amount > 0), todayTrips: mine.length, todayGross: mine.reduce((s, x) => s + x.fare, 0), todayNet: mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
   },
   'GET /api/notices': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, db.notices.filter(n => (n.to === 'all' || n.to === u.role) && Date.now() - n.t < 86400e3).slice(-3).reverse()); },
   'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
@@ -174,7 +174,7 @@ async function action(req, res, url) {
       save(); return send(res, 200, db.coupons);
     }
     if (m[1] === 'complaints' && m[3] === 'resolve') { const c = db.complaints.find(x => x.id === m[2]); if (!c) return send(res, 404, {}); c.status = 'resolved'; save(); return send(res, 200, c); }
-    if (m[1] === 'drivers' && m[2] && m[3] === 'credit') { const d = db.users[m[2]]; const amt = +b.amount; if (!d || !(amt > 0 && amt <= 5000)) return send(res, 400, {}); d.wallet = (d.wallet || 0) + amt; (d.tx = d.tx || []).push({ t: Date.now(), amount: amt, note: 'شحن من الإدارة (تجريبي)' }); save(); return send(res, 200, pub(d)); }
+    if (m[1] === 'drivers' && m[2] && m[3] === 'credit') { const d = db.users[m[2]]; const amt = +b.amount; if (!d || !(amt > 0 && amt <= 5000)) return send(res, 400, {}); const topped = (d.tx || []).some(x => x.amount > 0); if (!topped && amt < MIN_FIRST_TOPUP) return send(res, 400, { error: 'أول شحن للكابتن لازم يكون ١٠٠ جنيه على الأقل' }); d.wallet = (d.wallet || 0) + amt; (d.tx = d.tx || []).push({ t: Date.now(), amount: amt, note: 'شحن من الإدارة (تجريبي)' }); save(); return send(res, 200, pub(d)); }
   }
   if ((m = url.match(/^\/api\/admin\/docs\/(\w+)$/)) && req.method === 'GET') {
     if (!keyOk(req)) return send(res, 401, {});
