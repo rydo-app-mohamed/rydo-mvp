@@ -43,7 +43,7 @@ ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'NOPE'},r2t)).
 const cr=await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RYDO10',payment:'vodafone'},r2t);ok(cr.j.discount===10&&cr.j.fare===cr.j.fareBefore-10&&cr.j.payment==='vodafone','RYDO10 first ride -10, vodafone recorded');
 await f(`/api/rides/${cr.j.id}/cancel`,'POST',null,r2t);
 ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RYDO10'},r2t)).s===400,'coupon not reusable');
-const qe=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}});const fx=await f('/api/rides','POST',{from,to:{lat:29.39162,lng:30.49765},vehicleType:'car'},r2t);ok(fx.j.fare===qe.j.fares.car&&!fx.j.fixed,'Qarun priced by distance, no fixed fare');
+const qe=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}});const fx=await f('/api/rides','POST',{from,to:{lat:29.39162,lng:30.49765},vehicleType:'car'},r2t);ok(fx.j.fare===qe.j.fares.car&&!fx.j.fixed,'Qarun priced by distance, no fixed fare');{const k=qe.j.km;const exp=Math.round(12+4*Math.min(k,50)+2*Math.max(0,k-50));ok(qe.j.fares.car===exp&&qe.j.fares.moto===Math.round(6+2*Math.min(k,50)+1*Math.max(0,k-50)),'long-distance rate: after 50 km car 2/km, moto 1/km ('+k+' km = '+qe.j.fares.car+')');}
 await f(`/api/rides/${fx.j.id}/cancel`,'POST',null,r2t);
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:5,comment:'ممتاز'},rt)).s===200,'rating');
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:4},rt)).s===409,'rating only once');
