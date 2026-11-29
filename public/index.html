@@ -1,5 +1,11 @@
 <!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="shared.css?v=7">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="shared.css?v=8">
+<style>
+#installbtn{display:block;width:100%;max-width:420px;margin:18px auto 0;padding:18px 22px;border:0;border-radius:18px;
+ font-family:inherit;font-size:17px;font-weight:800;color:#f6f0e1;background:linear-gradient(180deg,#2f7d5f,#256a50);
+ box-shadow:0 14px 28px rgba(0,0,0,.28);cursor:pointer}
+#installbtn[hidden]{display:none}
+</style>
 <body>
 <div id="intro" class="splash"><div class="logo">رايدو</div><h2>توصيلة الفيوم</h2>
  <div class="dots"><i id="d0"></i><i id="d1"></i><i id="d2"></i></div>
@@ -15,4 +21,21 @@
 const S=[['رايدو','توصيلة الفيوم','اطلب ملاكي أو موتوسيكل من أي مكان في الفيوم بضغطة واحدة.'],['سعر واضح','قبل ما تطلب','بتشوف الأجرة قبل الطلب، من غير مفاجآت.'],['رايدو جايلك','أسرع توصيلة في الفيوم','ملاكي أو موتوسيكل لكل مراكز الفيوم، بسعر واضح قبل الطلب.']];
 let i=0;function show(){document.getElementById('t').textContent=S[i][0];document.getElementById('s').textContent=S[i][1];document.getElementById('p').textContent=S[i][2];for(let k=0;k<3;k++)document.getElementById('d'+k).className=k==i?'on':'';document.getElementById('nx').textContent=i==2?'ابدأ':'التالي';}
 function next(){if(i<2){i++;show();}else{localStorage.setItem('rydo_intro','1');document.getElementById('intro').hidden=true;document.getElementById('roles').hidden=false;}}show();
+</script>
+<script>
+// Rydo: service worker + in-app install button (real PWA install, not a bookmark)
+window.__rydoInstallable = false;
+if ('serviceWorker' in navigator) {
+  addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}
+addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); window.__rydoPrompt = e; window.__rydoInstallable = true;
+  const b = document.getElementById('installbtn'); if (b) b.hidden = false;
+});
+function installApp() {
+  const p = window.__rydoPrompt; if (!p) return;
+  p.prompt();
+  p.userChoice.finally(() => { window.__rydoPrompt = null; const b = document.getElementById('installbtn'); if (b) b.hidden = true; });
+}
+addEventListener('appinstalled', () => { const b = document.getElementById('installbtn'); if (b) b.hidden = true; });
 </script></body></html>
