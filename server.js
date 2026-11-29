@@ -10,10 +10,6 @@ const save = () => fs.writeFileSync(DB, JSON.stringify(db));
 const id = () => crypto.randomBytes(6).toString('hex');
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
 const PRICE = { car: { base: 12, perKm: 4, min: 22 }, moto: { base: 6, perKm: 2, min: 12 } }; // EGP, from the owner's spec; real road distance is ~1.3x straight line
-const PLACES = { // fixed-price trips (car). Coordinates are approximate, check before launch.
-  qarun: { name: 'قارون', label: 'قارون (ذهاب فقط)', lat: 29.4667, lng: 30.6167, fare: 150 },
-  rayan: { name: 'وادي الريان', label: 'وادي الريان (ذهاب فقط)', lat: 29.2, lng: 30.4, fare: 350 },
-  rayan_rt: { name: 'وادي الريان', label: 'وادي الريان (ذهاب وعودة مع انتظار ساعة)', lat: 29.2, lng: 30.4, fare: 450 } };
 const COMMISSION = 0.10, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const VT = ['car', 'moto'];
@@ -73,18 +69,17 @@ const routes = {
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
   'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '', minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP }),
-  'POST /api/estimate': async (req, res) => { const b = await body(req); if (!b.from || !b.to || typeof b.from.lat !== 'number' || typeof b.to.lat !== 'number') return send(res, 400, { error: 'حدد مكان الانطلاق والوجهة' }); const rd = await roadKm(b.from, b.to), d = rd.km; send(res, 200, { km: +d.toFixed(1), road: rd.road, fares: { car: fare(d, 'car'), moto: fare(d, 'moto') }, places: Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, { label: v.label, fare: v.fare, lat: v.lat, lng: v.lng }])) }); },
+  'POST /api/estimate': async (req, res) => { const b = await body(req); if (!b.from || !b.to || typeof b.from.lat !== 'number' || typeof b.to.lat !== 'number') return send(res, 400, { error: 'حدد مكان الانطلاق والوجهة' }); const rd = await roadKm(b.from, b.to), d = rd.km; send(res, 200, { km: +d.toFixed(1), road: rd.road, fares: { car: fare(d, 'car'), moto: fare(d, 'moto') } }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
     const b = await body(req);
     if (!b.from || !b.to || typeof b.from.lat !== 'number' || typeof b.from.lng !== 'number' || typeof b.to.lat !== 'number' || typeof b.to.lng !== 'number') return send(res, 400, { error: 'حدد مكان الانطلاق والوجهة' });
     if (u.blockedUntil > Date.now()) return send(res, 429, { error: 'كتر الإلغاء. جرب تاني بعد ساعة' });
     if (Object.values(db.rides).some(r => r.riderId === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'عندك رحلة شغالة' });
-    let vtype = b.vehicleType, to = b.to, fx = null;
-    if (b.fixed) { fx = PLACES[b.fixed]; if (!fx) return send(res, 400, { error: 'وجهة غير معروفة' }); vtype = 'car'; to = { lat: fx.lat, lng: fx.lng }; }
+    const vtype = b.vehicleType, to = b.to;
     if (!VT.includes(vtype)) return send(res, 400, { error: 'اختار نوع المركبة' });
     const d = (await roadKm(b.from, to)).km;
-    let f = fx ? fx.fare : fare(d, vtype), discount = 0, coupon = '';
+    let f = fare(d, vtype), discount = 0, coupon = '';
     const code = String(b.coupon || '').trim().toUpperCase();
     if (code) {
       const c = db.coupons[code]; u.used = u.used || [];
@@ -95,7 +90,7 @@ const routes = {
     }
     let schedAt = 0; if (b.schedAt) { schedAt = Number(b.schedAt); if (!(schedAt >= Date.now() + 14 * 60000 && schedAt <= Date.now() + 7 * 86400e3)) return send(res, 400, { error: 'ميعاد الرحلة لازم يكون بعد ربع ساعة على الأقل وفي خلال ٧ أيام' }); }
     const pm = b.payment === 'vodafone' ? 'vodafone' : 'cash';
-    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: fx ? fx.name : (b.toText || ''), km: +d.toFixed(1), vehicleType: vtype, fixed: b.fixed || '', fareBefore: f, discount, coupon, fare: f - discount, payment: pm, status: 'requested', schedAt, share: id() + id(), driverId: null, created: Date.now() };
+    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), vehicleType: vtype, fareBefore: f, discount, coupon, fare: f - discount, payment: pm, status: 'requested', schedAt, share: id() + id(), driverId: null, created: Date.now() };
     if (coupon) u.used.push(coupon);
     db.rides[r.id] = r; save(); send(res, 200, r);
   },
