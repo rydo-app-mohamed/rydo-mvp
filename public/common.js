@@ -41,13 +41,17 @@ function pickImage(inputId, key, store, sq) {
   const img = new Image(); img.onload = () => {
     const c = document.createElement('canvas');
     if (sq) { const s = Math.min(img.width, img.height), o = 320; c.width = o; c.height = o; c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, o, o); }
-    else { const k = Math.min(1, 900 / Math.max(img.width, img.height)); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); }
-    store[key] = c.toDataURL('image/jpeg', sq ? 0.78 : 0.6); $('#pv_' + key).innerHTML = `<img src="${store[key]}"> <span class="ok">تم</span>`;
+    else { const k = Math.min(1, (key === 'carPhoto' ? 800 : 900) / Math.max(img.width, img.height)); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); }
+    store[key] = c.toDataURL('image/jpeg', sq ? 0.78 : key === 'carPhoto' ? 0.7 : 0.6); $('#pv_' + key).innerHTML = `<img src="${store[key]}"> <span class="ok">تم</span>`;
   }; img.src = URL.createObjectURL(f);
 }
 
 // round avatar: the captain's photo, or a green circle with the first letter for captains who have no photo
 function avatarHtml(d, size) { size = size || 64; const st = `width:${size}px;height:${size}px;border-radius:50%;flex:none;`; if (d && d.hasPhoto && d.id) return `<img src="/api/avatar/${d.id}" alt="" style="${st}object-fit:cover;border:2px solid #2f7d5f">`; return `<span style="${st}display:inline-flex;align-items:center;justify-content:center;background:#2f7d5f;color:#f6f0e1;font-weight:800;font-size:${Math.round(size / 2.2)}px">${((d && d.name) || '؟').trim().charAt(0)}</span>`; }
+
+// small tappable car photo (opens full size); fallback is a car icon box for captains without one
+function carThumbHtml(d, size) { size = size || 56; const st = `width:${size}px;height:${size}px;border-radius:12px;flex:none;`; if (d && d.hasCarPhoto && d.id) return `<img src="/api/carphoto/${d.id}" alt="صورة العربية" onclick="zoomImg(this.src)" style="${st}object-fit:cover;border:2px solid #2f7d5f;cursor:pointer">`; return `<span style="${st}display:inline-flex;align-items:center;justify-content:center;background:#363b40;border:2px dashed #2f7d5f;font-size:${Math.round(size / 2)}px">🚗</span>`; }
+function zoomImg(src) { const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:99999;display:flex;align-items:center;justify-content:center;padding:14px'; o.onclick = () => o.remove(); o.innerHTML = `<img src="${src}" style="max-width:100%;max-height:100%;border-radius:14px">`; document.body.appendChild(o); }
 
 // in-app chat (simple): shows last messages, send via prompt so polling never wipes a half-typed text
 function chatCard(r, me) { const ms = r.msgs || []; return `<div class="card"><b>رسائل</b>${ms.slice(-4).map(m => `<div class="hint" style="color:#2b2f33">${m.from === me ? 'انت' : 'التاني'}: ${m.text.replace(/</g, '&lt;')}</div>`).join('')}<button class="light" onclick="sendMsg('${r.id}')">اكتب رسالة</button></div>`; }
