@@ -7,8 +7,9 @@ ok((await f('/api/otp/send','POST',{phone:'01000000001'})).j.demo_code==='1234',
 ok((await f('/api/register','POST',{name:'x',phone:'01000000001',role:'rider',otp:'9999'})).s===400,'wrong otp rejected');
 const r=await f('/api/register','POST',{name:'راكب',phone:'01000000001',role:'rider',otp:'1234'});
 ok((await f('/api/register','POST',{name:'ك',phone:'01000000002',role:'driver',otp:'1234',car:'x',plate:'1',vehicleType:'car'})).s===400,'captain without docs rejected');
-const d=await f('/api/register','POST',{name:'كابتن',phone:'01000000002',role:'driver',otp:'1234',car:'لانسر',plate:'123',color:'أبيض',vehicleType:'car',docs});
-const m=await f('/api/register','POST',{name:'موتو',phone:'01000000003',role:'driver',otp:'1234',car:'هوندا',plate:'9',color:'أسود',vehicleType:'moto',docs});
+const d=await f('/api/register','POST',{name:'كابتن',phone:'01000000002',role:'driver',otp:'1234',car:'لانسر',plate:'123',color:'أبيض',vehicleType:'car',docs,photo:img});
+const m=await f('/api/register','POST',{name:'موتو',phone:'01000000003',role:'driver',otp:'1234',car:'هوندا',plate:'9',color:'أسود',vehicleType:'moto',docs,photo:img});
+ok((await f('/api/register','POST',{name:'ك',phone:'01000000009',role:'driver',otp:'1234',car:'x',plate:'1',vehicleType:'car',docs})).s===400,'captain without profile photo rejected');
 const rt=r.j.token,dt=d.j.token,mt=m.j.token;ok(rt&&dt&&mt,'register rider+2 captains');
 const from={lat:29.3084,lng:30.8428},to={lat:29.33,lng:30.86};
 const e=await f('/api/estimate','POST',{from,to});ok(e.j.fares.moto<e.j.fares.car,'fares by type car='+e.j.fares.car+' moto='+e.j.fares.moto);
@@ -32,6 +33,7 @@ ok((await f(`/api/rides/${ride.j.id}/accept`,'POST',null,dt)).j.status==='accept
 await f('/api/driver/location','POST',{lat:29.31,lng:30.84},dt);
 const cur=await f('/api/rides/current','GET',null,rt);ok(cur.j.driver&&cur.j.driver.loc.lat===29.31&&cur.j.driver.vehicleType==='car','rider sees captain + location');
 for(const x of['arrived','start','complete'])ok((await f(`/api/rides/${ride.j.id}/${x}`,'POST',null,dt)).s===200,x);
+{const cc2=await f('/api/rides/current','GET',null,rt);const av=await fetch(A+'/api/avatar/'+d.j.user.id);ok(av.status===200&&(av.headers.get('content-type')||'').startsWith('image/'),'captain avatar served as image');ok((await fetch(A+'/api/avatar/nope')).status===404,'avatar 404 for unknown id');const dd=await f('/api/admin/docs/'+d.j.user.id,'GET',null,null,AK);ok(dd.j.photo===img,'admin docs include profile photo');}
 const r2=await f('/api/rides','POST',{from,to,vehicleType:'moto'},rt);ok((await f('/api/rides/open','GET',null,mt)).j.length===1,'moto ride goes to moto captain');
 await f(`/api/rides/${r2.j.id}/accept`,'POST',null,mt);await f(`/api/rides/${r2.j.id}/arrived`,'POST',null,mt);await f(`/api/rides/${r2.j.id}/start`,'POST',null,mt);await f(`/api/rides/${r2.j.id}/complete`,'POST',null,mt);
 {const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);ok(q.j.share&&q.j.share.length>8,'ride has share token');const tr=await f('/api/track/'+q.j.share);ok(tr.s===200&&tr.j.status==='requested'&&!tr.j.driver,'public tracking works without login');ok((await f('/api/track/nope')).s===404,'bad track token 404');await f('/api/driver/online','POST',{online:true},dt);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},dt);await f(`/api/rides/${q.j.id}/accept`,'POST',null,dt);const cc=await f('/api/rides/current','GET',null,rt);ok(cc.j.etaMin>=1&&cc.j.awayKm>=0,'ETA and distance to captain');await f(`/api/rides/${q.j.id}/cancel`,'POST',null,rt);}
@@ -59,7 +61,7 @@ await f('/api/admin/coupons','POST',{code:'EID20',discount:20},null,AK);ok((awai
 await f('/api/admin/broadcast','POST',{to:'driver',text:'اجتماع الكباتن'},null,AK);
 ok((await f('/api/notices','GET',null,dt)).j.length===1&&(await f('/api/notices','GET',null,rt)).j.length===0,'broadcast reaches captains only');
 // low wallet
-const lw=await f('/api/register','POST',{name:'فقير',phone:'01000000005',role:'driver',otp:'1234',car:'x',plate:'2',vehicleType:'car',docs});
+const lw=await f('/api/register','POST',{name:'فقير',phone:'01000000005',role:'driver',otp:'1234',car:'x',plate:'2',vehicleType:'car',docs,photo:img});
 await f(`/api/admin/drivers/${lw.j.user.id}/approve`,'POST',null,null,AK);
 for(let i=0;i<0;i++);
 const lwu=lw.j.token;
