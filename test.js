@@ -19,6 +19,11 @@ const a=await f('/api/admin/data','GET',null,null,AK);ok(a.j.drivers.length===2,
 const dd=await f('/api/admin/docs/'+d.j.user.id,'GET',null,null,AK);ok(dd.j.idFront&&dd.j.license,'admin sees documents');
 ok((await f('/api/admin/docs/'+d.j.user.id)).s===401,'docs need admin key');
 for(const u of[d,m])await f(`/api/admin/drivers/${u.j.user.id}/approve`,'POST',null,null,AK);
+ok(d.j.user.wallet===0,'new captain starts with an empty wallet');
+ok((await f('/api/driver/online','POST',{online:true},dt)).s===403,'empty wallet cannot go online');
+ok((await f('/api/rides/open','GET',null,dt)).s===403,'empty wallet sees no requests');
+for(const u of[d,m])await f(`/api/admin/drivers/${u.j.user.id}/credit`,'POST',{amount:200},null,AK);
+ok((await f('/api/me','GET',null,dt)).j.wallet===200,'admin top-up reaches the wallet');
 for(const t of[dt,mt]){await f('/api/driver/online','POST',{online:true},t);await f('/api/driver/location','POST',from,t);}
 ok((await f('/api/rides/open','GET',null,mt)).j.length===0,'moto captain does not see car ride');
 ok((await f('/api/rides/open','GET',null,dt)).j.length===1,'car captain sees car ride');
@@ -59,7 +64,7 @@ await f(`/api/admin/drivers/${lw.j.user.id}/approve`,'POST',null,null,AK);
 for(let i=0;i<0;i++);
 const lwu=lw.j.token;
 await f(`/api/admin/drivers/${lw.j.user.id}/credit`,'POST',{amount:50},null,AK);
-ok((await f('/api/driver/summary','GET',null,lwu)).j.wallet===250,'admin credit adds to wallet');
+ok((await f('/api/driver/summary','GET',null,lwu)).j.wallet===50,'admin credit adds to wallet');
 await f(`/api/admin/drivers/${lw.j.user.id}/reject`,'POST',null,null,AK);
 ok((await f('/api/me','GET',null,lwu)).j.rejected===true&&(await f('/api/rides/open','GET',null,lwu)).s===403,'rejected captain blocked');
 {const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);await f(`/api/rides/${q.j.id}/accept`,'POST',null,dt);
@@ -67,9 +72,8 @@ ok((await f(`/api/rides/${q.j.id}/messages`,'POST',{text:'أنا قدام الب
 ok((await f(`/api/rides/${q.j.id}/messages`,'POST',{text:'تمام'},dt)).j.length===2,'chat captain->rider');
 ok((await f(`/api/rides/${q.j.id}/messages`,'GET',null,mt)).s===404,'stranger cannot read chat');
 for(const x of['arrived','start','complete'])await f(`/api/rides/${q.j.id}/${x}`,'POST',null,dt);
-ok((await f(`/api/rides/${q.j.id}/rate-rider`,'POST',{stars:5},dt)).s===200,'captain rates rider');
-ok((await f(`/api/rides/${q.j.id}/rate-rider`,'POST',{stars:5},dt)).s===409,'no double rider rating');
-ok((await f(`/api/rides/${q.j.id}/rate-rider`,'POST',{stars:5},rt)).s===404,'rider cannot rate rider');
+ok((await f(`/api/rides/${q.j.id}/rate-rider`,'POST',{stars:5},dt)).s===404,'captain cannot rate the rider (removed)');
+ok((await f(`/api/rides/${q.j.id}/rate`,'POST',{stars:4},rt)).s===200,'rider still rates the captain');
 const bd=await f('/api/register','POST',{name:'x',phone:'01000000077',role:'driver',otp:'1234',car:'x',plate:'1',vehicleType:'car',docs:{idFront:'a',idBack:'b',license:'c'}});ok(bd.s===400,'non-image documents rejected');}
 {const sr=await f('/api/register','POST',{name:'راكب٣',phone:'01000000055',role:'rider',otp:'1234'});const st=sr.j.token;
 ok((await f('/api/rides','POST',{from,to,vehicleType:'car',schedAt:Date.now()+60000},st)).s===400,'scheduled ride too soon rejected');
