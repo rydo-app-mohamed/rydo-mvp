@@ -9,7 +9,7 @@ if (db.coupons.RAYDO10 && !db.coupons.RYDO10) { db.coupons.RYDO10 = db.coupons.R
 const save = () => fs.writeFileSync(DB, JSON.stringify(db));
 const id = () => crypto.randomBytes(6).toString('hex');
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
-const PRICE = { car: { base: 12, perKm: 4, min: 22 }, moto: { base: 6, perKm: 2, min: 12 } }; // EGP, from the owner's spec; real road distance is ~1.3x straight line
+const PRICE = { car: { base: 12, perKm: 4, min: 22, far: 2 }, moto: { base: 6, perKm: 2, min: 12, far: 1 } }; const FAR_KM = 50; // after the first 50 km the per-km rate drops to p.far; // EGP, from the owner's spec; real road distance is ~1.3x straight line
 const COMMISSION = 0.10, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const VT = ['car', 'moto'];
@@ -17,7 +17,7 @@ const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h)); };
-const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(p.min, Math.round(p.base + p.perKm * d)); };
+const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(p.min, Math.round(p.base + p.perKm * Math.min(d, FAR_KM) + p.far * Math.max(0, d - FAR_KM))); };
 const ROAD_FACTOR = 1.3, rcache = new Map();
 // Real driving distance from Mapbox Directions (free tier); falls back to straight line x ROAD_FACTOR if it fails.
 const roadKm = async (a, b) => {
