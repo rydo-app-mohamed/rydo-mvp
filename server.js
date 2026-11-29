@@ -7,16 +7,6 @@ try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
 db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.coupons = db.coupons || { RAYDO10: { discount: 10, active: true, firstOnly: true } };
 const save = () => fs.writeFileSync(DB, JSON.stringify(db));
 const id = () => crypto.randomBytes(6).toString('hex');
-// Demo data: when the data file is empty (free host restarted), recreate a small demo. Turn off with SEED_DEMO=0.
-if (!Object.keys(db.users).length && process.env.SEED_DEMO !== '0') {
-  const now = Date.now(), px = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-  const rid = id(), did = id();
-  db.users[rid] = { id: rid, phone: '01000000000', name: 'راكب ديمو', role: 'rider', token: id() + id(), approved: true, online: false, wallet: 0, tx: [] };
-  db.users[did] = { id: did, phone: '01000000001', name: 'كابتن ديمو', role: 'driver', token: id() + id(), approved: true, online: false, car: 'لانسر', plate: 'ف ي م 123', color: 'أبيض', vehicleType: 'car', wallet: 170, tx: [{ t: now, amount: 200, note: 'رصيد تجريبي' }, { t: now, amount: -30, note: 'عمولة رايدو ١٠٪ (ديمو)' }], rejected: false, ratingSum: 9, ratingCount: 2 };
-  db.docs[did] = { idFront: px, idBack: px, license: px };
-  [['ديمو: وسط البلد', 4, 40], ['ديمو: قارون', 0, 120]].forEach(([t, km, fare], i) => { const r = id(); db.rides[r] = { id: r, riderId: rid, riderName: 'راكب ديمو', riderPhone: '01000000000', from: { lat: 29.3084, lng: 30.8428 }, to: { lat: 29.33, lng: 30.86 }, fromText: '', toText: t, km, vehicleType: 'car', fare, fareBefore: fare, discount: 0, payment: 'cash', status: 'completed', driverId: did, commission: fare * 0.1, rating: 5, created: now - 3600000 * (i + 2), done: now - 3600000 * (i + 2) }; });
-  try { save(); } catch {}
-}
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
 const PRICE = { car: { base: 12, perKm: 4, min: 22 }, moto: { base: 6, perKm: 2, min: 12 } }; // EGP, from the owner's spec; real road distance is ~1.3x straight line
 const PLACES = { // fixed-price trips (car). Coordinates are approximate, check before launch.
