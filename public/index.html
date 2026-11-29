@@ -15,6 +15,7 @@
  <h1>أنت هتستخدم رايدو كإيه؟</h1><p class="sub">اختار دورك. كل اختيار هيفتحلك مسار مختلف تماماً.</p>
  <a class="role" href="rider.html" onclick="localStorage.setItem('rydo_last_role','rider')"><h2>أنا راكب</h2><div>اطلب رحلة ملاكي أو موتوسيكل</div><div class="ok">سجّل برقم موبايلك وابدأ ←</div></a>
  <a class="role cap" href="driver.html" onclick="localStorage.setItem('rydo_last_role','driver')"><h2>أنا كابتن</h2><div>اشتغل مع رايدو واكسب</div><div>سجّل بياناتك وملفاتك ←</div></a>
+ <button id="installbtn" hidden onclick="installApp()">ثبّت التطبيق على موبايلك</button>
  </main></div>
 <script>
 (function(){const q=location.search.includes('out=1');const r=localStorage.getItem('rydo_token_rider'),d=localStorage.getItem('rydo_token_driver');const last=localStorage.getItem('rydo_last_role');if(!q){if(last==='driver'&&d)return location.replace('/driver.html');if(last==='rider'&&r)return location.replace('/rider.html');if(r)return location.replace('/rider.html');if(d)return location.replace('/driver.html');}if(q||localStorage.getItem('rydo_intro')){document.addEventListener('DOMContentLoaded',()=>{document.getElementById('intro').hidden=true;document.getElementById('roles').hidden=false;});}})();
