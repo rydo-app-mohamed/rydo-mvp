@@ -13,7 +13,7 @@ const PLACES = { // fixed-price trips (car). Coordinates are approximate, check 
   qarun: { name: 'قارون', label: 'قارون (ذهاب فقط)', lat: 29.4667, lng: 30.6167, fare: 150 },
   rayan: { name: 'وادي الريان', label: 'وادي الريان (ذهاب فقط)', lat: 29.2, lng: 30.4, fare: 350 },
   rayan_rt: { name: 'وادي الريان', label: 'وادي الريان (ذهاب وعودة مع انتظار ساعة)', lat: 29.2, lng: 30.4, fare: 450 } };
-const COMMISSION = 0.10, MIN_WALLET = 20, START_WALLET = 200; // simulated bookkeeping only, no real money
+const COMMISSION = 0.10, MIN_WALLET = 20, START_WALLET = 0; // simulated bookkeeping only, no real money. Captains must be topped up to MIN_WALLET before receiving requests.
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const VT = ['car', 'moto'];
 const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
@@ -63,7 +63,7 @@ const routes = {
         if (!b.docs || !b.docs.idFront || !b.docs.idBack || !b.docs.license) return send(res, 400, { error: 'لازم ترفع صورة البطاقة (وش وضهر) والرخصة' });
       }
       u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider' || process.env.AUTO_APPROVE === '1', online: false,
-        car: b.car || '', plate: b.plate || '', color: b.color || '', vehicleType: b.role === 'driver' ? b.vehicleType : '', wallet: b.role === 'driver' ? START_WALLET : 0, tx: b.role === 'driver' ? [{ t: Date.now(), amount: START_WALLET, note: 'رصيد تجريبي' }] : [], rejected: false, ratingSum: 0, ratingCount: 0 };
+        car: b.car || '', plate: b.plate || '', color: b.color || '', vehicleType: b.role === 'driver' ? b.vehicleType : '', wallet: START_WALLET, tx: [], rejected: false, ratingSum: 0, ratingCount: 0 };
       db.users[u.id] = u;
       if (b.role === 'driver' && !['idFront', 'idBack', 'license'].every(k => /^data:image\/(jpeg|png|webp);base64,/.test(String(b.docs[k])))) return send(res, 400, { error: 'الصور لازم تكون JPG أو PNG' });
       if (b.role === 'driver') db.docs[u.id] = { idFront: String(b.docs.idFront).slice(0, 2e6), idBack: String(b.docs.idBack).slice(0, 2e6), license: String(b.docs.license).slice(0, 2e6) };
@@ -71,7 +71,7 @@ const routes = {
     save(); send(res, 200, { token: u.token, user: pub(u) });
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
-  'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '' }),
+  'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '', minWallet: MIN_WALLET }),
   'POST /api/estimate': async (req, res) => { const b = await body(req); const rd = await roadKm(b.from, b.to), d = rd.km; send(res, 200, { km: +d.toFixed(1), road: rd.road, fares: { car: fare(d, 'car'), moto: fare(d, 'moto') }, places: Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, { label: v.label, fare: v.fare, lat: v.lat, lng: v.lng }])) }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
@@ -105,13 +105,13 @@ const routes = {
   'GET /api/rides/open': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
     if (!u.approved) return send(res, 403, { error: 'حسابك مستني موافقة الإدارة' });
-    if ((u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'رصيد محفظتك أقل من ٢٠ جنيه. اشحن علشان تستقبل طلبات جديدة' });
+    if ((u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات' });
     const url = new URL(req.url, 'http://x'); const near = u.loc;
     const list = Object.values(db.rides).filter(r => r.status === 'requested' && r.vehicleType === u.vehicleType && (r.schedAt ? (Date.now() >= r.schedAt - 30 * 60000 && Date.now() < r.schedAt + 15 * 60000) : Date.now() - r.created < 10 * 60000))
       .map(r => ({ ...r, away: near ? +km(near, r.from).toFixed(1) : null })).sort((a, b) => (a.away ?? 0) - (b.away ?? 0));
     send(res, 200, list);
   },
-  'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.online = !!b.online; save(); send(res, 200, pub(u)); },
+  'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); if (b.online && (u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات' }); u.online = !!b.online; save(); send(res, 200, pub(u)); },
   'POST /api/driver/location': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.loc = { lat: b.lat, lng: b.lng, t: Date.now() }; send(res, 200, { ok: true }); },
   'GET /api/rides/history': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, Object.values(db.rides).filter(x => (u.role === 'rider' ? x.riderId : x.driverId) === u.id && ['completed', 'cancelled'].includes(x.status)).slice(-30).reverse().map(withDriver)); },
   'GET /api/driver/summary': async (req, res) => {
@@ -158,12 +158,6 @@ async function action(req, res, url) {
     const b = await body(req), st = Math.round(+b.stars);
     if (r.status !== 'completed' || r.rating || !(st >= 1 && st <= 5)) return send(res, 409, { error: 'مش ممكن التقييم' });
     r.rating = st; r.review = String(b.comment || '').slice(0, 300); const d = db.users[r.driverId]; if (d) { d.ratingSum = (d.ratingSum || 0) + st; d.ratingCount = (d.ratingCount || 0) + 1; } save(); return send(res, 200, { ok: true });
-  }
-  if ((m = url.match(/^\/api\/rides\/(\w+)\/rate-rider$/)) && req.method === 'POST') {
-    const u = auth(req); const r = db.rides[m[1]]; if (!u || !r || u.id !== r.driverId) return send(res, 404, {});
-    const b = await body(req), st = Math.round(+b.stars);
-    if (r.status !== 'completed' || r.riderRating || !(st >= 1 && st <= 5)) return send(res, 409, { error: 'مش ممكن التقييم' });
-    r.riderRating = st; const rd = db.users[r.riderId]; if (rd) { rd.ratingSum = (rd.ratingSum || 0) + st; rd.ratingCount = (rd.ratingCount || 0) + 1; } save(); return send(res, 200, { ok: true });
   }
   if ((m = url.match(/^\/api\/rides\/(\w+)\/messages$/))) {
     const u = auth(req); const r = db.rides[m[1]]; if (!u || !r || (u.id !== r.riderId && u.id !== r.driverId)) return send(res, 404, {});
