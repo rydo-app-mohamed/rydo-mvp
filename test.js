@@ -84,5 +84,13 @@ ok((await f('/api/rides','POST',{from,to,vehicleType:'car',schedAt:Date.now()+9*
 const sc=await f('/api/rides','POST',{from,to,vehicleType:'car',schedAt:Date.now()+3*3600e3},st);ok(sc.s===200&&sc.j.schedAt>0,'scheduled ride created');
 const ml=await f('/api/rides/open','GET',null,dt);ok(!ml.j.some(x=>x.id===sc.j.id),'scheduled ride hidden from captains until 30 min before');
 const dd=await f('/api/admin/docs/'+'x','GET',null,null,AK);ok(dd.s===200,'admin docs endpoint ok with key');ok((await f('/api/admin/docs/x')).s===401,'docs need admin key');}
+// captain cancel pause: more than 5 cancels in an hour pauses the captain for 1 hour
+{const pc=await f('/api/register','POST',{name:'كنسل',phone:'01000000006',role:'driver',otp:'1234',car:'x',plate:'3',vehicleType:'car',docs,photo:img,carPhoto:img});
+await f(`/api/admin/drivers/${pc.j.user.id}/approve`,'POST',null,null,AK);await f(`/api/admin/drivers/${pc.j.user.id}/credit`,'POST',{amount:200},null,AK);
+const rr=await f('/api/register','POST',{name:'راكب٢',phone:'01000000007',role:'rider',otp:'1234'});const pt=pc.j.token,rt2=rr.j.token;let last;
+for(let i=1;i<=6;i++){const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt2);const a=await f(`/api/rides/${q.j.id}/accept`,'POST',null,pt);if(i<=5)ok(a.s===200,'captain accepts before pause #'+i);await f(`/api/rides/${q.j.id}/cancel`,'POST',{reason:'x'},pt);if(i===5)ok((await f('/api/driver/online','POST',{online:true},pt)).s===200,'5 cancels do not pause');}
+const me2=await f('/api/me','GET',null,pt);ok(me2.j.pausedUntil>Date.now()+3500000,'6th cancel pauses captain ~1h');
+const q7=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt2);const a7=await f(`/api/rides/${q7.j.id}/accept`,'POST',null,pt);ok(a7.s===403&&/5/.test(a7.j.error),'paused captain cannot accept');
+const on=await f('/api/driver/online','POST',{online:true},pt);ok(on.s===403,'paused captain cannot go online');}
 for(const p of['/','rider.html','driver.html','admin.html','common.js'])ok((await fetch(A+'/'+p.replace(/^\//,''))).status===200,'static '+p);
 }catch(e){console.log('ERR',e);process.exitCode=1}s.kill();require('fs').rmSync(__dirname+'/data.json',{force:true})},800);
