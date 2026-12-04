@@ -121,7 +121,7 @@ const routes = {
       .map(r => ({ ...r, away: near ? +km(near, r.from).toFixed(1) : null })).sort((a, b) => (a.away ?? 0) - (b.away ?? 0));
     send(res, 200, list);
   },
-  'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); if (b.online && (u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات' }); u.online = !!b.online; save(); send(res, 200, pub(u)); },
+  'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); if (b.online && paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (b.online && (u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات' }); u.online = !!b.online; save(); send(res, 200, pub(u)); },
   'POST /api/driver/location': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.loc = { lat: b.lat, lng: b.lng, t: Date.now() }; send(res, 200, { ok: true }); },
   'GET /api/rides/history': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, Object.values(db.rides).filter(x => (u.role === 'rider' ? x.riderId : x.driverId) === u.id && ['completed', 'cancelled'].includes(x.status)).slice(-30).reverse().map(withDriver)); },
   'GET /api/driver/summary': async (req, res) => {
@@ -139,7 +139,9 @@ const routes = {
       rides: rides.slice(-50).reverse(), stats: { total: rides.length, done: rides.filter(r => r.status === 'completed').length, revenue: rides.filter(r => r.status === 'completed').reduce((s, r) => s + r.fare, 0) } });
   },
 };
-const pub = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: u.wallet, rejected: u.rejected, hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
+const pauseMsg = u => 'اتوقف استقبالك للطلبات ساعة لأنك لغيت أكتر من 5 طلبات. تقدر ترجع بعد ' + Math.max(1, Math.ceil(((u.pausedUntil || 0) - Date.now()) / 60000)) + ' دقيقة';
+const paused = u => (u.pausedUntil || 0) > Date.now();
+const pub = u => ({ pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: u.wallet, rejected: u.rejected, hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
 const wd0 = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { id: d.id, hasPhoto: !!d.photo, hasCarPhoto: !!d.carPhoto, name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
 const withDriver = r => { const o = wd0(r); if (o.driver && o.driver.loc && ['accepted', 'arrived', 'started'].includes(o.status)) { const d = km(o.driver.loc, o.status === 'started' ? o.to : o.from) * 1.3; o.awayKm = +d.toFixed(1); o.etaMin = Math.max(1, Math.round(d / 30 * 60)); } return o; }; // ETA is a rough estimate: straight line x1.3 at 30 km/h
 
@@ -151,10 +153,10 @@ async function action(req, res, url) {
     const u = auth(req); const r = db.rides[m[1]]; if (!u || !r) return send(res, 404, {});
     const a = m[2];
     if (a === 'cancel') { if (u.id !== r.riderId && u.id !== r.driverId) return send(res, 403, {}); if (['completed', 'cancelled'].includes(r.status)) return send(res, 409, {}); if (u.id === r.riderId && r.status !== 'requested') { const b = await body(req); r.cancelReason = String(b.reason || '').slice(0, 100); const rc = Object.values(db.rides).filter(x => x.riderId === u.id && x.status === 'cancelled' && x.cancelledBy === 'rider' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (rc >= 3) { u.blockedUntil = Date.now() + 36e5; } } else if (u.id === r.driverId) { const b = await body(req); r.cancelReason = String(b.reason || '').slice(0, 100); }
-      r.cancelledBy = u.id === r.riderId ? 'rider' : 'driver'; r.cancelAt = Date.now(); r.status = 'cancelled'; if (u.id === r.driverId) r.driverId = r.driverId; }
+      r.cancelledBy = u.id === r.riderId ? 'rider' : 'driver'; r.cancelAt = Date.now(); r.status = 'cancelled'; if (u.id === r.driverId) { r.driverId = r.driverId; const dc = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'cancelled' && x.cancelledBy === 'driver' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (dc > 5) { u.pausedUntil = Date.now() + 36e5; u.online = false; } } }
     else {
       if (u.role !== 'driver' || !u.approved) return send(res, 403, { error: 'غير مسموح' });
-      if (a === 'accept') { if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); if ((u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات' }); r.status = 'accepted'; r.driverId = u.id; }
+      if (a === 'accept') { if (paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); if ((u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات' }); r.status = 'accepted'; r.driverId = u.id; }
       else if (r.driverId !== u.id) return send(res, 403, {});
       else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
       else if (a === 'start' && r.status === 'arrived') r.status = 'started';
