@@ -4,9 +4,87 @@ const PORT = process.env.PORT || 3000;
 const DB = path.join(__dirname, 'data.json');
 let db = { users: {}, rides: {}, docs: {}, complaints: [], coupons: { RYDO10: { discount: 10, active: true, firstOnly: true } }, notices: [] };
 try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
-db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.coupons = db.coupons || { RYDO10: { discount: 10, active: true, firstOnly: true } };
-if (db.coupons.RAYDO10 && !db.coupons.RYDO10) { db.coupons.RYDO10 = db.coupons.RAYDO10; delete db.coupons.RAYDO10; }
-const save = () => fs.writeFileSync(DB, JSON.stringify(db));
+function normalizeDb() {
+  db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.coupons = db.coupons || { RYDO10: { discount: 10, active: true, firstOnly: true } };
+  if (db.coupons.RAYDO10 && !db.coupons.RYDO10) { db.coupons.RYDO10 = db.coupons.RAYDO10; delete db.coupons.RAYDO10; }
+}
+normalizeDb();
+
+// Persistence: data.json is the local cache. When DATABASE_URL (Neon Postgres, free tier) is set,
+// Neon is the durable copy and survives Render restarts. Core data (accounts, rides, wallets,
+// complaints, coupons, notices) lives in one rydo_state row; photos and documents live in per-key
+// rydo_blobs rows and are written only when they change. Queries go over Neon's SQL-over-HTTP
+// endpoint, so there are no npm dependencies.
+const DBURL = process.env.DATABASE_URL || '', SQL_URL = process.env.NEON_SQL_URL || ''; // NEON_SQL_URL is a test/override hook
+let neonOn = false, persistTimer = null, persistRunning = false, persistAgain = false, persistFails = 0;
+const lastBlobSha = {};
+function neonEndpoint() { // same derivation as Neon's serverless driver: first host segment becomes "api"
+  if (SQL_URL) return SQL_URL;
+  return 'https://' + new URL(DBURL).hostname.replace(/^[^.]+\./, 'api.') + '/sql';
+}
+async function sql(query, params = []) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 15000);
+  try {
+    const r = await fetch(neonEndpoint(), { method: 'POST', signal: ac.signal,
+      headers: { 'Content-Type': 'application/json', 'Neon-Connection-String': DBURL },
+      body: JSON.stringify({ query, params: params.map(p => p == null ? null : String(p)) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('neon ' + r.status + ': ' + String(j.message || JSON.stringify(j)).slice(0, 300));
+    return j.rows || [];
+  } finally { clearTimeout(t); }
+}
+function blobMap() { // documents and photos, keyed so each is written only when it changes
+  const m = {};
+  for (const [uid, d] of Object.entries(db.docs || {})) m['docs:' + uid] = JSON.stringify(d);
+  for (const u of Object.values(db.users)) { if (u.photo) m['photo:' + u.id] = u.photo; if (u.carPhoto) m['car:' + u.id] = u.carPhoto; }
+  return m;
+}
+function coreJson() { const c = JSON.parse(JSON.stringify(db)); c.docs = {}; for (const u of Object.values(c.users)) { u.photo = ''; u.carPhoto = ''; } return JSON.stringify(c); }
+const save = () => { fs.writeFileSync(DB, JSON.stringify(db)); persistSoon(); };
+function persistSoon() { if (!neonOn) return; clearTimeout(persistTimer); persistTimer = setTimeout(() => persistLoop().catch(onPersistErr), 400); }
+function onPersistErr(e) { console.error('persist failed:', e.message); if (persistFails++ < 20) setTimeout(() => persistLoop().catch(onPersistErr), 5000); }
+async function persistLoop() {
+  if (!neonOn) return;
+  if (persistRunning) { persistAgain = true; return; }
+  persistRunning = true;
+  try {
+    do {
+      persistAgain = false;
+      const core = coreJson(), blobs = blobMap();
+      await sql('INSERT INTO rydo_state (id, data, updated) VALUES (1, $1, now()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated = now()', [core]);
+      for (const [k, v] of Object.entries(blobs)) {
+        const h = sha(v);
+        if (lastBlobSha[k] === h) continue;
+        await sql('INSERT INTO rydo_blobs (k, data) VALUES ($1, $2) ON CONFLICT (k) DO UPDATE SET data = EXCLUDED.data', [k, v]);
+        lastBlobSha[k] = h;
+      }
+      persistFails = 0;
+    } while (persistAgain);
+  } finally { persistRunning = false; }
+}
+async function initDb() { // runs before listen: Neon, when configured, is the source of truth; otherwise data.json seeds it
+  if (!DBURL) { console.log('persistence: local data.json only (no DATABASE_URL)'); return; }
+  await sql('CREATE TABLE IF NOT EXISTS rydo_state (id smallint PRIMARY KEY, data text NOT NULL, updated timestamptz NOT NULL DEFAULT now())');
+  await sql('CREATE TABLE IF NOT EXISTS rydo_blobs (k text PRIMARY KEY, data text NOT NULL)');
+  const rows = await sql('SELECT data FROM rydo_state WHERE id = 1');
+  if (rows.length && rows[0].data) {
+    const loaded = JSON.parse(rows[0].data); loaded.docs = {};
+    const keys = await sql('SELECT k FROM rydo_blobs');
+    for (const { k } of keys) {
+      const r = await sql('SELECT data FROM rydo_blobs WHERE k = $1', [k]);
+      if (!r.length) continue;
+      const v = r[0].data, uid = k.slice(k.indexOf(':') + 1);
+      lastBlobSha[k] = sha(v);
+      if (k.startsWith('docs:')) loaded.docs[uid] = JSON.parse(v);
+      else if (k.startsWith('photo:') && loaded.users[uid]) loaded.users[uid].photo = v;
+      else if (k.startsWith('car:') && loaded.users[uid]) loaded.users[uid].carPhoto = v;
+    }
+    db = loaded;
+    console.log('persistence: neon - loaded', Object.keys(db.users).length, 'users,', Object.keys(db.rides).length, 'rides,', keys.length, 'blobs');
+  } else console.log('persistence: neon - first run, seeding from local data');
+  neonOn = true; normalizeDb();
+  await persistLoop(); // seed a fresh database, or refresh after a blob-stripping upgrade
+}
 const id = () => crypto.randomBytes(6).toString('hex');
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
 const PRICE = { car: { base: 12, perKm: 4, min: 22, far: 2 }, moto: { base: 6, perKm: 2, min: 12, far: 1 } }; const FAR_KM = 50; // after the first 50 km the per-km rate drops to p.far; // EGP, from the owner's spec; real road distance is ~1.3x straight line
@@ -135,7 +213,7 @@ const routes = {
     if (!keyOk(req)) return send(res, 401, {});
     const rides = Object.values(db.rides);
     const t0 = day0(), done = rides.filter(r => r.status === 'completed');
-    send(res, 200, { drivers: Object.values(db.users).filter(u => u.role === 'driver').map(pub), riders: Object.values(db.users).filter(u => u.role === 'rider').length, complaints: db.complaints.slice(-30).reverse(), coupons: db.coupons, sos: rides.filter(r => r.sos && ['accepted', 'arrived', 'started'].includes(r.status)).map(r => ({ id: r.id, rider: r.riderName, phone: r.riderPhone })), today: { trips: done.filter(r => (r.done || 0) >= t0).length, revenue: done.filter(r => (r.done || 0) >= t0).reduce((s, r) => s + r.fare, 0), commission: done.reduce((s, r) => s + (r.commission || 0), 0) }, online: Object.values(db.users).filter(u => u.role === 'driver' && u.online).length, pending: Object.values(db.users).filter(u => u.role === 'driver' && !u.approved && !u.rejected).length,
+    send(res, 200, { dbmode: neonOn ? 'neon' : 'file', drivers: Object.values(db.users).filter(u => u.role === 'driver').map(pub), riders: Object.values(db.users).filter(u => u.role === 'rider').length, complaints: db.complaints.slice(-30).reverse(), coupons: db.coupons, sos: rides.filter(r => r.sos && ['accepted', 'arrived', 'started'].includes(r.status)).map(r => ({ id: r.id, rider: r.riderName, phone: r.riderPhone })), today: { trips: done.filter(r => (r.done || 0) >= t0).length, revenue: done.filter(r => (r.done || 0) >= t0).reduce((s, r) => s + r.fare, 0), commission: done.reduce((s, r) => s + (r.commission || 0), 0) }, online: Object.values(db.users).filter(u => u.role === 'driver' && u.online).length, pending: Object.values(db.users).filter(u => u.role === 'driver' && !u.approved && !u.rejected).length,
       rides: rides.slice(-50).reverse(), stats: { total: rides.length, done: rides.filter(r => r.status === 'completed').length, revenue: rides.filter(r => r.status === 'completed').reduce((s, r) => s + r.fare, 0) } });
   },
 };
@@ -201,7 +279,7 @@ async function action(req, res, url) {
   return false;
 }
 
-http.createServer(async (req, res) => {
+const app = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   try {
     if (url.startsWith('/api/')) {
@@ -215,4 +293,9 @@ http.createServer(async (req, res) => {
     if (!p.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end('404'); }
     res.writeHead(200, { 'Content-Type': mime[path.extname(p)] || 'application/octet-stream', 'Cache-Control': /\.(png|webmanifest)$/.test(p) ? 'public, max-age=3600' : 'no-cache, must-revalidate' }); fs.createReadStream(p).pipe(res);
   } catch (e) { console.error(e); send(res, 500, { error: 'server' }); }
-}).listen(PORT, () => console.log('Rydo running on http://localhost:' + PORT));
+});
+async function shutdown() { clearTimeout(persistTimer); if (neonOn) { try { await persistLoop(); console.log('final persist done'); } catch (e) { console.error('final persist failed:', e.message); } } process.exit(0); }
+process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
+initDb().catch(e => { console.error('DB init failed, starting on local data.json:', e.message); neonOn = false; }).finally(() => {
+  app.listen(PORT, () => console.log('Rydo running on http://localhost:' + PORT + ' (db: ' + (neonOn ? 'neon' : 'file') + ')'));
+});
