@@ -1,5 +1,5 @@
 // Rydo service worker: makes the web app installable and keeps the shell when the network drops.
-const CACHE = 'rydo-v1';
+const CACHE = 'rydo-v2';
 const SHELL = ['/index.html', '/shared.css', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
 
 self.addEventListener('install', e => {
