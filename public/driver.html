@@ -12,7 +12,7 @@
 <p class="hint">الراكب هيشوف صورتك لما تقبل رحلته، فاختار صورة واضحة لوشك.</p>
 <label>صورة العربية من الأمام (إجبارية)</label>
 <div class="doc"><span>صورة العربية من الأمام</span><span id="pv_carPhoto"></span><input type="file" id="f5" accept="image/*" hidden onchange="pickImage('f5','carPhoto',docs)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f5').click()">كاميرا / معرض</button></div>
-<p class="hint">صوّر العربية من الأمام والرقم واضح، والراكب هيشوفها علشان يعرفها بسهولة.</p>
+<p class="hint">صوّر العربية لوحدها من الأمام (من غير ما تقف قدامها) والرقم واضح، والراكب هيشوفها علشان يعرفها بسهولة.</p>
 <label>صور البطاقة والرخصة</label>
 <div class="doc"><span>صورة البطاقة (وش)</span><span id="pv_idFront"></span><input type="file" id="f1" accept="image/*" hidden onchange="pickImage('f1','idFront',docs)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f1').click()">رفع</button></div>
 <div class="doc"><span>صورة البطاقة (ضهر)</span><span id="pv_idBack"></span><input type="file" id="f2" accept="image/*" hidden onchange="pickImage('f2','idBack',docs)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f2').click()">رفع</button></div>
@@ -70,6 +70,7 @@ async function poll() {
   }
   let h = `<div class="card">${VTN[me.vehicleType] || ''} • ${me.car} ${me.color || ''} • ${me.plate}<br>المحفظة: ${(me.wallet || 0).toFixed(2)} جنيه</div>`;
   if ((me.wallet || 0) < MINW) return p.innerHTML = h + `<div class="card"><b>لازم تشحن محفظتك الأول</b><br>المحفظة لازم يكون فيها ${MINW} جنيه على الأقل قبل ما تستقبل طلبات، وأول شحن لازم ${MINFIRST} جنيه على الأقل. رصيدك دلوقتي ${(me.wallet || 0).toFixed(2)} جنيه.<br><span class="hint">في النسخة التجريبية الإدارة هي اللي بتشحن المحفظة.</span></div>`;
+  if ((me.pausedUntil || 0) > Date.now()) h += `<div class="card" style="border:2px solid #b3261e"><b>استقبالك متوقف مؤقتاً</b><br>لغيت أكتر من 5 طلبات، فاتوقف الاستقبال ساعة. تقدر ترجع بعد ${Math.max(1, Math.ceil((me.pausedUntil - Date.now()) / 60000))} دقيقة.</div>`;
   h += `<button class="${me.online ? 'red' : ''}" onclick="toggle()">${me.online ? 'أوقف الاستقبال' : 'ابدأ استقبال الرحلات'}</button>`;
   if (me.online) { if (pos) await api('/api/driver/location', 'POST', pos).catch(() => {}); let list = []; try { list = await api('/api/rides/open'); } catch (e) { h += `<div class="card">${e.message}</div>`; }
     if (list.some(r => !seen.has(r.id))) { if (seen.size || list.length) beep(); } list.forEach(r => seen.add(r.id));
