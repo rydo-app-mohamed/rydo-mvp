@@ -64,6 +64,11 @@ async function persistLoop() {
 }
 async function initDb() { // runs before listen: Neon, when configured, is the source of truth; otherwise data.json seeds it
   if (!DBURL) { console.log('persistence: local data.json only (no DATABASE_URL)'); return; }
+  let lastErr;
+  for (let i = 0; i < 5; i++) { // a suspended free compute can take seconds to wake; retry before giving up
+    try { await sql('SELECT 1'); lastErr = null; break; } catch (e) { lastErr = e; console.log('neon not ready (' + e.message + '), retry ' + (i + 1) + '/5'); await new Promise(r => setTimeout(r, 3000)); }
+  }
+  if (lastErr) throw lastErr;
   await sql('CREATE TABLE IF NOT EXISTS rydo_state (id smallint PRIMARY KEY, data text NOT NULL, updated timestamptz NOT NULL DEFAULT now())');
   await sql('CREATE TABLE IF NOT EXISTS rydo_blobs (k text PRIMARY KEY, data text NOT NULL)');
   const rows = await sql('SELECT data FROM rydo_state WHERE id = 1');
