@@ -246,10 +246,24 @@ const routes = {
   'GET /api/driver/summary': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
     const t0 = day0(), mine = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'completed' && (x.done || 0) >= t0);
-    send(res, 200, { wallet: r05(u.wallet), minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP, toppedUp: (u.tx || []).some(x => x.amount > 0), todayTrips: mine.length, todayGross: r05(mine.reduce((s, x) => s + x.fare, 0)), todayNet: r05(mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0)), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
+    send(res, 200, { topupPending: db.complaints.some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')), wallet: r05(u.wallet), minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP, toppedUp: (u.tx || []).some(x => x.amount > 0), todayTrips: mine.length, todayGross: r05(mine.reduce((s, x) => s + x.fare, 0)), todayNet: r05(mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0)), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
   },
   'GET /api/notices': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, db.notices.filter(n => (n.to === 'all' || n.to === u.role) && Date.now() - n.t < 86400e3).slice(-3).reverse()); },
-  'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, phone: u.phone, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
+  'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); if (String(b.text).startsWith('طلب شحن محفظة') && db.complaints.some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة'))) return send(res, 409, { error: 'طلب الشحن متبعت بالفعل ومستني رد الإدارة' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, phone: u.phone, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
+  'POST /api/admin/watch-token': async (req, res) => { // mint a fresh token for the read-only complaints feed
+    if (!keyOk(req)) return send(res, 401, {});
+    db.watchToken = crypto.randomBytes(24).toString('hex'); save();
+    send(res, 200, { token: db.watchToken });
+  },
+  'GET /api/watch/complaints': async (req, res) => { // read-only feed for a watcher: own token, since= paging, admin key not needed
+    const tok = String(req.headers['x-watch-key'] || '');
+    if (!db.watchToken || tok.length !== db.watchToken.length || !crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(db.watchToken))) return send(res, 401, { error: 'مفتاح المشاهدة غلط' });
+    const q = new URL(req.url, 'http://x'); const since = Math.max(0, +(q.searchParams.get('since') || 0)) || 0;
+    const cap = Math.min(500, Math.max(1, +(q.searchParams.get('limit') || 200)));
+    const all = db.complaints.filter(c => c.t > since).sort((a, b) => a.t - b.t);
+    const page = all.slice(0, cap);
+    send(res, 200, { count: page.length, more: all.length > page.length, next: page.length ? page[page.length - 1].t : since, complaints: page });
+  },
   'GET /api/admin/data': async (req, res) => {
     if (!keyOk(req)) return send(res, 401, {});
     const rides = Object.values(db.rides);

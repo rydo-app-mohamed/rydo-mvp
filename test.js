@@ -57,7 +57,13 @@ ok((await f(`/api/rides/${r3.j.id}/sos`,'POST',null,rt)).s===200,'SOS');
 ok((await f('/api/admin/data','GET',null,null,AK)).j.sos.length===1,'admin sees SOS');
 await f(`/api/rides/${r3.j.id}/cancel`,'POST',null,rt);
 ok((await f('/api/complaints','POST',{text:'تأخير'},rt)).s===200,'complaint');
-const ad=await f('/api/admin/data','GET',null,null,AK);ok(ad.j.complaints.length===1,'admin sees complaint');
+ok((await f('/api/complaints','POST',{text:'طلب شحن محفظة الكابتن - الرصيد الحالي 0 جنيه'},dt)).s===200,'top-up request');
+ok((await f('/api/complaints','POST',{text:'طلب شحن محفظة الكابتن - الرصيد الحالي 0 جنيه'},dt)).s===409,'one open top-up request per captain');
+const ad=await f('/api/admin/data','GET',null,null,AK);ok(ad.j.complaints.length===2,'admin sees complaint');
+{const wt=await f('/api/admin/watch-token','POST',{},null,AK);const tk=wt.j.token;ok(!!tk,'watch token minted');
+ const w1=await fetch(A+'/api/watch/complaints',{headers:{'x-watch-key':tk}});const j1=await w1.json();ok(w1.status===200&&j1.count>=2,'watch feed returns complaints');
+ const w2=await fetch(A+'/api/watch/complaints');ok(w2.status===401,'watch feed needs its token');
+ const w3=await fetch(A+'/api/watch/complaints?since='+j1.next,{headers:{'x-watch-key':tk}});const j3=await w3.json();ok(j3.count===0,'since= pages forward without repeats');}
 await f('/api/admin/complaints/'+ad.j.complaints[0].id+'/resolve','POST',{},null,AK);
 await f('/api/admin/coupons','POST',{code:'EID20',discount:20},null,AK);ok((await f('/api/admin/data','GET',null,null,AK)).j.coupons.EID20.active,'admin creates coupon');
 await f('/api/admin/broadcast','POST',{to:'driver',text:'اجتماع الكباتن'},null,AK);
