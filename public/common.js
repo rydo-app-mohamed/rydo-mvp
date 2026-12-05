@@ -107,5 +107,12 @@ async function saveMyPass() {
   if (!r.ok) return m.textContent = j.error || 'حصلت مشكلة';
   localStorage.removeItem('rydo_needpass_' + ROLE); location.reload();
 }
+function openSetPass() {
+  const sp = $('#setpass'); if (!sp) return;
+  $('#app').hidden = true; $('#login').hidden = false; showSetPass();
+  if (!$('#spback')) { const b = document.createElement('button'); b.id = 'spback'; b.className = 'light'; b.textContent = 'رجوع';
+    b.onclick = () => { $('#login').hidden = true; $('#app').hidden = false; sp.hidden = true; const s = $('#signin'); if (s) s.hidden = false; try { map && map.invalidateSize && map.invalidateSize(); } catch { } };
+    sp.appendChild(b); }
+}
 function needPass() { return !!localStorage.getItem('rydo_needpass_' + ROLE); }
 function showSetPass() { $('#login').hidden = false; const s = $('#signin'), b = $('#signupBox'), sp = $('#setpass'); if (s) s.hidden = true; if (b) b.hidden = true; if (sp) sp.hidden = false; }
