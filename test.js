@@ -6,7 +6,8 @@ const img='data:image/jpeg;base64,/9j/4AAQSkZJRg==';const docs={idFront:img,idBa
 setTimeout(async()=>{try{
 ok((await f('/api/otp/send','POST',{phone:'01000000001'})).j.demo_code==='1234','otp send (simulated)');
 ok((await f('/api/register','POST',{name:'x',phone:'01000000001',role:'rider',otp:'9999'})).s===400,'wrong otp rejected');
-{const e=await f('/api/estimate','POST',{from:{lat:29.3084,lng:30.8428},to:{lat:29.3086,lng:30.8430}});ok(e.j.fares.car===10&&e.j.fares.moto===7,'minimum fare: car 10, moto 7 on a very short hop ('+e.j.km+' km)');}
+{const e=await f('/api/estimate','POST',{from:{lat:29.3084,lng:30.8428},to:{lat:29.3086,lng:30.8430}});ok(e.j.fares.car===10&&e.j.fares.moto===7,'minimum fare: car 10, moto 7 on a very short hop ('+e.j.km+' km)')
+{const cu=await f('/api/register','POST',{name:'كوبون',phone:'01000000095',role:'rider',otp:'1234'});const ct=cu.j.token;const est=await f('/api/estimate','POST',{from:{lat:29.3084,lng:30.8428},to:{lat:29.3086,lng:30.8430}});const rr=await f('/api/rides','POST',{from:{lat:29.3084,lng:30.8428},to:{lat:29.3086,lng:30.8430},vehicleType:'car',coupon:'RYDO10'},ct);ok(rr.s===200&&rr.j.fare===10,'RYDO10 never eats the minimum: minimum car ride still charged 10 (km '+est.j.km+')');if(rr.j&&rr.j.id)await f('/api/rides/'+rr.j.id+'/cancel','POST',{},ct);};}
 {const raw=await fetch(A+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'x',phone:'01000000098',role:'rider',otp:'1234'})});ok(raw.status===400,'code must be requested first (10 minute window)');}
 const r=await f('/api/register','POST',{name:'راكب',phone:'01000000001',role:'rider',otp:'1234'});
 ok((await f('/api/register','POST',{name:'ك',phone:'01000000002',role:'driver',otp:'1234',car:'x',plate:'1',vehicleType:'car'})).s===400,'captain without docs rejected');
@@ -53,7 +54,7 @@ const qe=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}});c
 await f(`/api/rides/${fx.j.id}/cancel`,'POST',null,r2t);
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:5,comment:'ممتاز'},rt)).s===200,'rating');
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:4},rt)).s===409,'rating only once');
-const sm=await f('/api/driver/summary','GET',null,dt);ok(sm.j.todayTrips===1&&sm.j.rating===5&&Math.abs(sm.j.wallet-(200-ride.j.fare*0.15))<0.02,'captain summary: wallet minus 15% commission, rating');
+const sm=await f('/api/driver/summary','GET',null,dt);ok(sm.j.todayTrips===1&&sm.j.rating===5&&Math.abs(sm.j.wallet-(200-Math.round(ride.j.fare*0.15*2)/2))<1e-9,'captain summary: wallet minus 15% commission, rating');
 const r3=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);await f(`/api/rides/${r3.j.id}/accept`,'POST',null,dt);
 ok((await f(`/api/rides/${r3.j.id}/sos`,'POST',null,rt)).s===200,'SOS');
 ok((await f('/api/admin/data','GET',null,null,AK)).j.sos.length===1,'admin sees SOS');

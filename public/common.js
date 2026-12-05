@@ -62,6 +62,7 @@ function askReason() { return new Promise(res => { const d = document.createElem
 function beep() { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(); o.connect(a.destination); o.frequency.value = 880; o.start(); setTimeout(() => o.stop(), 350); navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch { } }
 
 // sign in to an existing account. Passcode (phone + password) is the default; the demo code stays as a fallback.
+function M(x) { const n = Math.round((+x || 0) * 2) / 2; return Number.isInteger(n) ? String(n) : n.toFixed(1); }
 function showLogin() { const s = $('#signin'), b = $('#signupBox'); if (b) b.hidden = true; if (s) s.hidden = false; }
 function showSignup() { const s = $('#signin'), b = $('#signupBox'); if (s) s.hidden = true; if (b) { b.hidden = false; const n = $('#name'); if (n) n.focus(); } }
 function showCodeLogin() { const c = $('#coderow'), p = $('#passrow'); if (c) c.hidden = false; if (p) p.hidden = true; }

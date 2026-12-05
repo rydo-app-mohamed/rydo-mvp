@@ -93,6 +93,7 @@ async function initDb() { // runs before listen: Neon, when configured, is the s
 const id = () => crypto.randomBytes(6).toString('hex');
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
 const PRICE = { car: { perKm: 10 }, moto: { perKm: 7 } }; // flat per-km pricing from the owner (2026-12-05): car 10 EGP/km, moto 7 EGP/km, no base fare, no minimum, no long-trip taper; real road distance is ~1.3x straight line
+const r05 = x => Math.round((+x || 0) * 2) / 2; // money a person sees is a whole or a half pound
 const COMMISSION = 0.15, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const OTP_TTL = 10 * 60000; // the code is valid for 10 minutes from the moment it is requested
@@ -212,7 +213,7 @@ const routes = {
       if (!c || !c.active) return send(res, 400, { error: 'الكوبون غير صحيح أو موقوف' });
       if (u.used.includes(code)) return send(res, 400, { error: 'استخدمت الكوبون ده قبل كده' });
       if (c.firstOnly && Object.values(db.rides).some(x => x.riderId === u.id && x.status !== 'cancelled')) return send(res, 400, { error: 'الكوبون ده لأول رحلة بس' });
-      discount = Math.min(c.discount, f); coupon = code;
+      discount = Math.min(c.discount, Math.max(0, f - (MIN_FARE[vtype] || MIN_FARE.car))); coupon = code;
     }
     let schedAt = 0; if (b.schedAt) { schedAt = Number(b.schedAt); if (!(schedAt >= Date.now() + 14 * 60000 && schedAt <= Date.now() + 7 * 86400e3)) return send(res, 400, { error: 'ميعاد الرحلة لازم يكون بعد ربع ساعة على الأقل وفي خلال ٧ أيام' }); }
     const pm = b.payment === 'vodafone' ? 'vodafone' : 'cash';
@@ -249,7 +250,7 @@ const routes = {
   'GET /api/driver/summary': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
     const t0 = day0(), mine = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'completed' && (x.done || 0) >= t0);
-    send(res, 200, { wallet: u.wallet || 0, minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP, toppedUp: (u.tx || []).some(x => x.amount > 0), todayTrips: mine.length, todayGross: mine.reduce((s, x) => s + x.fare, 0), todayNet: mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
+    send(res, 200, { wallet: r05(u.wallet), minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP, toppedUp: (u.tx || []).some(x => x.amount > 0), todayTrips: mine.length, todayGross: r05(mine.reduce((s, x) => s + x.fare, 0)), todayNet: r05(mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0)), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
   },
   'GET /api/notices': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, db.notices.filter(n => (n.to === 'all' || n.to === u.role) && Date.now() - n.t < 86400e3).slice(-3).reverse()); },
   'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, phone: u.phone, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
@@ -300,7 +301,7 @@ const routes = {
 };
 const pauseMsg = u => 'اتوقف استقبالك للطلبات ساعة لأنك لغيت أكتر من 5 طلبات. تقدر ترجع بعد ' + Math.max(1, Math.ceil(((u.pausedUntil || 0) - Date.now()) / 60000)) + ' دقيقة';
 const paused = u => (u.pausedUntil || 0) > Date.now();
-const pub = u => ({ pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: u.wallet, rejected: u.rejected, hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash), hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
+const pub = u => ({ pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: r05(u.wallet), rejected: u.rejected, hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash), hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
 const wd0 = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { id: d.id, hasPhoto: !!d.photo, hasCarPhoto: !!d.carPhoto, name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
 const withDriver = r => { const o = wd0(r); if (o.driver && o.driver.loc && ['accepted', 'arrived', 'started'].includes(o.status)) { const d = km(o.driver.loc, o.status === 'started' ? o.to : o.from) * 1.3; o.awayKm = +d.toFixed(1); o.etaMin = Math.max(1, Math.round(d / 30 * 60)); } return o; }; // ETA is a rough estimate: straight line x1.3 at 30 km/h
 
@@ -319,7 +320,7 @@ async function action(req, res, url) {
       else if (r.driverId !== u.id) return send(res, 403, {});
       else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
       else if (a === 'start' && r.status === 'arrived') r.status = 'started';
-      else if (a === 'complete' && r.status === 'started') { r.status = 'completed'; r.done = Date.now(); r.commission = Math.round(r.fare * COMMISSION * 100) / 100; u.wallet = Math.round(((u.wallet || 0) - r.commission) * 100) / 100; (u.tx = u.tx || []).push({ t: Date.now(), amount: -r.commission, note: 'عمولة رايدو ١٥٪' }); }
+      else if (a === 'complete' && r.status === 'started') { r.status = 'completed'; r.done = Date.now(); r.commission = r05(r.fare * COMMISSION); r.net = +(r.fare - r.commission).toFixed(2); u.wallet = r05((u.wallet || 0) - r.commission); (u.tx = u.tx || []).push({ t: Date.now(), amount: -r.commission, note: 'عمولة رايدو ١٥٪' }); }
       else return send(res, 409, { error: 'حالة غير صالحة' });
     }
     save(); return send(res, 200, withDriver(r));
@@ -348,7 +349,7 @@ async function action(req, res, url) {
     if (m[1] === 'complaints' && m[3] === 'resolve') { const c = db.complaints.find(x => x.id === m[2]); if (!c) return send(res, 404, {}); c.status = 'resolved'; save(); return send(res, 200, c); }
     if (m[1] === 'drivers' && m[2] && m[3] === 'del') { const d = db.users[m[2]]; if (!d || d.role !== 'driver') return send(res, 404, {}); if (Object.values(db.rides).some(r => r.driverId === m[2] && ['accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'الكابتن في رحلة شغالة، اقفل الرحلات الأول' }); delete db.users[m[2]]; delete db.docs[m[2]]; Object.values(db.rides).forEach(r => { if (r.driverId === m[2]) { r.driverId = null; } }); db.complaints = (db.complaints || []).filter(c => c.userId !== m[2]); save(); return send(res, 200, { ok: true, removed: m[2] }); }
     if (m[1] === 'users' && m[2] && m[3] === 'del') { const u = db.users[m[2]]; if (!u) return send(res, 404, {}); if (Object.values(db.rides).some(r => (r.riderId === m[2] || r.driverId === m[2]) && ['accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'الحساب في رحلة شغالة، اقفل الرحلات الأول' }); delete db.users[m[2]]; if (db.docs) delete db.docs[m[2]]; save(); return send(res, 200, { ok: true }); }
-    if (m[1] === 'drivers' && m[2] && m[3] === 'credit') { const d = db.users[m[2]]; const amt = +b.amount; if (!d || !(amt > 0 && amt <= 5000)) return send(res, 400, {}); const topped = (d.tx || []).some(x => x.amount > 0); if (!topped && amt < MIN_FIRST_TOPUP) return send(res, 400, { error: 'أول شحن للكابتن لازم يكون ١٠٠ جنيه على الأقل' }); d.wallet = (d.wallet || 0) + amt; (d.tx = d.tx || []).push({ t: Date.now(), amount: amt, note: 'شحن من الإدارة (تجريبي)' }); save(); return send(res, 200, pub(d)); }
+    if (m[1] === 'drivers' && m[2] && m[3] === 'credit') { const d = db.users[m[2]]; const amt = +b.amount; if (!d || !(amt > 0 && amt <= 5000)) return send(res, 400, {}); const topped = (d.tx || []).some(x => x.amount > 0); if (!topped && amt < MIN_FIRST_TOPUP) return send(res, 400, { error: 'أول شحن للكابتن لازم يكون ١٠٠ جنيه على الأقل' }); d.wallet = r05((d.wallet || 0) + amt); (d.tx = d.tx || []).push({ t: Date.now(), amount: r05(amt), note: 'شحن من الإدارة (تجريبي)' }); save(); return send(res, 200, pub(d)); }
   }
   if ((m = url.match(/^\/api\/admin\/docs\/(\w+)$/)) && req.method === 'GET') {
     if (!keyOk(req)) return send(res, 401, {});
