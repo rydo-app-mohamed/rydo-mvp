@@ -33,6 +33,7 @@ async function signup(extra) {
   const j = await r.json().catch(() => ({})); if (!r.ok) return alert(j.error || 'حصلت مشكلة');
   localStorage.setItem(TK, j.token);
   try { localStorage.setItem(PK, JSON.stringify(body)); } catch { }
+  if (j.hasPass === false) localStorage.setItem('rydo_needpass_' + ROLE, '1');
   location.reload();
 }
 // image -> compressed JPEG data URL (max 900px)
