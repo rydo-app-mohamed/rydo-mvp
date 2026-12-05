@@ -36,7 +36,7 @@
 <label>لون العربية</label><div class="chips" id="colors"></div>
 <label>نوع المركبة</label><div class="chips"><div class="chip on" id="vt_car" onclick="setVt('car')">ملاكي</div><div class="chip" id="vt_moto" onclick="setVt('moto')">موتوسيكل</div></div>
 <p class="hint" id="saved"></p>
-<button onclick="submitCaptain()">أرسل طلب الانضمام</button><p class="hint">عندك حساب؟ كمل بنفس الرقم والكود.</p></div></div><p class="hint" style="text-align:center">بالتسجيل أنت موافق على <a href="terms.html">الشروط والأحكام</a> و<a href="privacy.html">سياسة الخصوصية</a>. للدعم: فيسبوك Rydo.Official</p><a href="index.html" class="hint">رجوع</a></main></div>
+<button onclick="submitCaptain()">أرسل طلب الانضمام</button><button class="light" onclick="showLogin()">عندك حساب؟ ادخل برقمك</button><p class="hint">عندك حساب؟ كمل بنفس الرقم والكود.</p></div></div><p class="hint" style="text-align:center">بالتسجيل أنت موافق على <a href="terms.html">الشروط والأحكام</a> و<a href="privacy.html">سياسة الخصوصية</a>. للدعم: فيسبوك Rydo.Official</p><a href="index.html" class="hint">رجوع</a></main></div>
 <div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="map"></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_req" onclick="setTab('req')">الطلبات</div><div id="tb_earn" onclick="setTab('earn')">أرباحي</div><div id="tb_wal" onclick="setTab('wal')">محفظتي</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
 <script>const ROLE='driver';</script><script src="common.js?v=6"></script><script>
@@ -54,7 +54,7 @@ async function submitCaptain() {
   signup({ car: $('#car').value.trim(), plate: $('#plate').value.trim(), color, vehicleType: vtype, photo: docs.photo, carPhoto: docs.carPhoto, docs: { idFront: docs.idFront, idBack: docs.idBack, license: docs.license } });
 }
 async function init() {
-  if (!TOKEN) { $('#login').hidden = false; drawColors(); $('#plate').oninput = sv; return; }
+  if (!TOKEN) { $('#login').hidden = false; drawColors(); $('#plate').oninput = sv; return showSignup(); }
   try { me = await api('/api/me'); if (needPass()) return showSetPass(); if (me.role !== 'driver') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; $('#login').hidden = false; drawColors(); return; }
   $('#app').hidden = false; map = mkMap('map');
   if (navigator.geolocation) navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lng: p.coords.longitude }; if (me.online) api('/api/driver/location', 'POST', pos).catch(() => {});
