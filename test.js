@@ -137,6 +137,12 @@ ok((await fetch(A+'/admin-pass.html')).status===200,'passcode page is served');}
  const b6=await f('/api/rides','POST',{from,to,vehicleType:'car'},lt);await f(`/api/rides/${b6.j.id}/accept`,'POST',null,dt);await f(`/api/rides/${b6.j.id}/arrived`,'POST',null,dt);await f(`/api/rides/${b6.j.id}/start`,'POST',null,dt);const c6=await f(`/api/rides/${b6.j.id}/complete`,'POST',null,dt);
  ok(c6.j.commission>0&&c6.j.freeRide===false,'the 6th completed ride carries the 15% commission ('+c6.j.commission+')');
 }
+{const ad=await f('/api/admin/data','GET',null,null,AK);const oneRide=Object.keys(ad.j.rides||{}).length?null:null;
+ const hist=await f('/api/rides/history','GET',null,rt);const anyId=(hist.j||[]).map(x=>x.id)[0];
+ ok((await f('/api/admin/rides/'+anyId+'/del','POST',null,null,AK)).s===200,'admin can delete a finished ride');
+ ok((await f('/api/admin/rides/'+anyId+'/del','POST',null,null,AK)).s===404,'deleting it twice is a 404');
+ ok((await f('/api/admin/rides/nope/del','POST')).s!==200,'ride delete needs admin auth (no key, nothing happens)');
+}
 {// trial credit stops counting toward the 20 EGP gate once the 5 free rides are used
  const gr=await f('/api/register','POST',{name:'بوابة',phone:'01000000097',role:'rider',otp:'1234'});const gt=gr.j.token;
  const gd=await f('/api/register','POST',{name:'كابتن بوابة',phone:'01000000004',role:'driver',otp:'1234',car:'هوندا',plate:'77',color:'أسود',vehicleType:'moto',docs,photo:img,carPhoto:img});

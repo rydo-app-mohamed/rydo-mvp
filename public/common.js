@@ -1,3 +1,5 @@
+// Long-press on Android pops Google Lens / the search sheet over the buttons. Swallow it on the UI, leave form fields alone.
+document.addEventListener('contextmenu', e => { const t = e.target; if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return; e.preventDefault(); }, { passive: false });
 const $ = s => document.querySelector(s);
 const ST = { requested: 'بندور على كابتن...', accepted: 'الكابتن في الطريق ليك', arrived: 'الكابتن وصل', started: 'الرحلة شغالة', completed: 'الرحلة خلصت', cancelled: 'اتلغت' };
 const VTN = { car: 'ملاكي', moto: 'موتوسيكل' };
