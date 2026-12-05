@@ -25,11 +25,9 @@ const a=await f('/api/admin/data','GET',null,null,AK);ok(a.j.drivers.length===2,
 const dd=await f('/api/admin/docs/'+d.j.user.id,'GET',null,null,AK);ok(dd.j.idFront&&dd.j.license,'admin sees documents');
 ok((await f('/api/admin/docs/'+d.j.user.id)).s===401,'docs need admin key');
 for(const u of[d,m])await f(`/api/admin/drivers/${u.j.user.id}/approve`,'POST',null,null,AK);
-ok(d.j.user.wallet===0,'new captain starts with an empty wallet');
-ok((await f('/api/driver/online','POST',{online:true},dt)).s===403,'empty wallet cannot go online');
-ok((await f('/api/rides/open','GET',null,dt)).s===403,'empty wallet sees no requests');
+ok(d.j.user.wallet===100&&d.j.user.trialCredit===100&&d.j.user.freeRidesLeft===5,'new captain starts with 100 EGP trial credit and 5 commission-free rides');
 for(const u of[d,m])await f(`/api/admin/drivers/${u.j.user.id}/credit`,'POST',{amount:200},null,AK);
-ok((await f('/api/me','GET',null,dt)).j.wallet===200,'admin top-up reaches the wallet');
+ok((await f('/api/me','GET',null,dt)).j.wallet===300,'admin top-up reaches the wallet (100 trial + 200 paid)');
 for(const t of[dt,mt]){await f('/api/driver/online','POST',{online:true},t);await f('/api/driver/location','POST',from,t);}
 ok((await f('/api/rides/open','GET',null,mt)).j.length===0,'moto captain does not see car ride');
 ok((await f('/api/rides/open','GET',null,dt)).j.length===1,'car captain sees car ride');
@@ -51,7 +49,7 @@ const qe=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}});c
 await f(`/api/rides/${fx.j.id}/cancel`,'POST',null,r2t);
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:5,comment:'ممتاز'},rt)).s===200,'rating');
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:4},rt)).s===409,'rating only once');
-const sm=await f('/api/driver/summary','GET',null,dt);ok(sm.j.todayTrips===1&&sm.j.rating===5&&Math.abs(sm.j.wallet-(200-Math.round(ride.j.fare*0.15*2)/2))<1e-9,'captain summary: wallet minus 15% commission, rating');
+const sm=await f('/api/driver/summary','GET',null,dt);ok(sm.j.todayTrips===1&&sm.j.rating===5&&sm.j.wallet===300&&sm.j.freeRidesLeft===4,'captain summary: first ride is commission-free, 4 free rides left');
 const r3=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);await f(`/api/rides/${r3.j.id}/accept`,'POST',null,dt);
 ok((await f(`/api/rides/${r3.j.id}/sos`,'POST',null,rt)).s===200,'SOS');
 ok((await f('/api/admin/data','GET',null,null,AK)).j.sos.length===1,'admin sees SOS');
@@ -74,7 +72,7 @@ await f(`/api/admin/drivers/${lw.j.user.id}/approve`,'POST',null,null,AK);
 for(let i=0;i<0;i++);
 const lwu=lw.j.token;
 await f(`/api/admin/drivers/${lw.j.user.id}/credit`,'POST',{amount:100},null,AK);
-ok((await f('/api/driver/summary','GET',null,lwu)).j.wallet===100,'admin credit (first top-up 100) adds to wallet');
+ok((await f('/api/driver/summary','GET',null,lwu)).j.wallet===200,'admin credit (first top-up 100) adds to the trial credit');
 await f(`/api/admin/drivers/${lw.j.user.id}/reject`,'POST',null,null,AK);
 ok((await f('/api/me','GET',null,lwu)).j.rejected===true&&(await f('/api/rides/open','GET',null,lwu)).s===403,'rejected captain blocked');
 {const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);await f(`/api/rides/${q.j.id}/accept`,'POST',null,dt);
@@ -136,6 +134,8 @@ ok((await fetch(A+'/admin-pass.html')).status===200,'passcode page is served');}
  ok(lb.j.loyalty===true&&lb.j.fare===Math.max(10,Math.round(est.j.base.car*0.9*2)/2),'loyalty ride charged max(minimum, round(fare*0.9)) = '+lb.j.fare);
  await f(`/api/rides/${lb.j.id}/cancel`,'POST',null,lt);
  ok((await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}},lt)).j.loyalty===false,'the discount is used up after one ride');
+ const b6=await f('/api/rides','POST',{from,to,vehicleType:'car'},lt);await f(`/api/rides/${b6.j.id}/accept`,'POST',null,dt);await f(`/api/rides/${b6.j.id}/arrived`,'POST',null,dt);await f(`/api/rides/${b6.j.id}/start`,'POST',null,dt);const c6=await f(`/api/rides/${b6.j.id}/complete`,'POST',null,dt);
+ ok(c6.j.commission>0&&c6.j.freeRide===false,'the 6th completed ride carries the 15% commission ('+c6.j.commission+')');
 }
 for(const p of['/','rider.html','driver.html','admin.html','common.js'])ok((await fetch(A+'/'+p.replace(/^\//,''))).status===200,'static '+p);
 }catch(e){console.log('ERR',e);process.exitCode=1}s.kill();require('fs').rmSync(__dirname+'/data.json',{force:true})},800);
