@@ -352,10 +352,11 @@ async function action(req, res, url) {
   if ((m = url.match(/^\/api\/admin\/users\/(\w+)\/pass-link$/)) && req.method === 'POST') {
     if (!keyOk(req)) return send(res, 401, {});
     const d = db.users[m[1]]; if (!d) return send(res, 404, {});
+    const bb = await body(req).catch(() => ({})); const mins = Math.min(1440, Math.max(5, +bb.minutes || 720));
     const t = id() + id(); db.loginLinks = db.loginLinks || {};
-    db.loginLinks[sha(t)] = { uid: d.id, kind: 'userpass', exp: Date.now() + 60 * 60000 }; save();
+    db.loginLinks[sha(t)] = { uid: d.id, kind: 'userpass', exp: Date.now() + mins * 60000 }; save();
     const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
-    return send(res, 200, { url: proto + '://' + req.headers.host + '/pass-set?t=' + t, expiresMin: 60 });
+    return send(res, 200, { url: proto + '://' + req.headers.host + '/pass-set?t=' + t, expiresMin: mins });
   }
   if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/link$/)) && req.method === 'POST') {
     if (!keyOk(req)) return send(res, 401, {});
