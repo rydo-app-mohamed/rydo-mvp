@@ -69,4 +69,5 @@ function installApp() {
   p.userChoice.finally(() => { window.__rydoPrompt = null; document.getElementById('installbtn').hidden = true; });
 }
 addEventListener('appinstalled', () => { document.getElementById('installbtn').hidden = true; });
-</script></body></html>
+</script><script>document.addEventListener('contextmenu',e=>{const t=e.target;if(t&&t.closest&&t.closest('input,textarea,select,[contenteditable="true"]'))return;e.preventDefault()},{passive:false});</script>
+</body></html>
