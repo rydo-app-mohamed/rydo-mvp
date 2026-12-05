@@ -95,11 +95,15 @@ const on=await f('/api/driver/online','POST',{online:true},pt);ok(on.s===403,'pa
 {const r0=await fetch(A+'/api/admin/login-link',{method:'POST'});ok(r0.status===401,'login link needs the admin key');
 const r1=await fetch(A+'/api/admin/login-link',{method:'POST',headers:AK});const j1=await r1.json();
 ok(r1.status===200&&/\/admin-login\?t=[0-9a-f]{48}$/.test(j1.url),'admin can mint a one-time login link');
-const p1=j1.url.replace(/^https?:\/\/[^/]+/,'');
-const r2=await fetch(A+p1,{redirect:'manual'});const sc=r2.headers.get('set-cookie')||'';
-ok(r2.status===302&&/rydo_adm=/.test(sc)&&/HttpOnly/.test(sc),'login link sets an admin cookie and redirects');
+const p1=j1.url.replace(/^https?:\/\/[^/]+/,'');const tok1=j1.url.split('t=')[1];
+const g1=await fetch(A+p1);const g1t=await g1.text();
+ok(g1.status===200&&g1t.includes('دخول')&&!g1.headers.get('set-cookie'),'preview GET shows the login button and burns nothing');
+const g2=await fetch(A+p1);ok(g2.status===200&&(await g2.text()).includes('دخول لوحة الإدارة'),'a second preview GET still does not burn it');
+const r2=await fetch(A+p1,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:tok1})});const sc=r2.headers.get('set-cookie')||'';
+ok(r2.status===200&&/rydo_adm=/.test(sc)&&/HttpOnly/.test(sc),'the button POST sets the admin cookie');
 ok((await fetch(A+'/api/admin/data',{headers:{Cookie:sc.split(';')[0]}})).status===200,'cookie opens the admin data');
-ok((await fetch(A+p1,{redirect:'manual'})).status===410,'login link works once only');
+ok((await fetch(A+p1,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:tok1})})).status===410,'login link works once only');
+ok((await (await fetch(A+p1)).text()).includes('<h1>الرابط انتهى</h1>'),'the GET says expired after the POST used it');
 ok((await fetch(A+'/api/admin/data',{headers:{Cookie:'rydo_adm=999.bad'}})).status===401,'forged admin cookie rejected');
 ok((await fetch(A+'/api/admin/data')).status===401,'no key and no cookie is still 401');}
 {const r0=await fetch(A+'/api/admin/pass-link',{method:'POST'});ok(r0.status===401,'passcode setup link needs admin auth');

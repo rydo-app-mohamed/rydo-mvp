@@ -331,14 +331,25 @@ const app = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   try {
     if (url === '/admin-login') {
+      if (req.method === 'POST') {
+        const b = await body(req); const tt = String(b.t || '');
+        const rec = tt && db.adminLinks && db.adminLinks[sha(tt)];
+        if (!rec || !(rec.exp > Date.now()) || rec.kind === 'pass') return send(res, 410, { error: 'الرابط انتهى أو اتستخدم قبل كده' });
+        delete db.adminLinks[sha(tt)]; save();
+        const exp = Date.now() + 8 * 3600e3;
+        const secure = (req.headers['x-forwarded-proto'] || 'https').split(',')[0] === 'https' ? '; Secure' : '';
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': ACK + '=' + exp + '.' + ackSig(String(exp)) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800' + secure });
+        return res.end(JSON.stringify({ ok: true }));
+      }
+      // GET only looks: opening the link, or a WhatsApp link preview fetching it, must never burn the token
       const t = new URL(req.url, 'http://x').searchParams.get('t') || '';
       const rec = t && db.adminLinks && db.adminLinks[sha(t)];
-      if (!rec || !(rec.exp > Date.now()) || rec.kind === 'pass') { res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><meta charset="utf-8"><title>رايدو</title><body style="font-family:sans-serif;direction:rtl;padding:30px;background:#2b2f33;color:#f6f0e1">الرابط ده انتهى أو اتستخدم قبل كده.<br><br><a style="color:#8fd6b4" href="/admin.html">لوحة الإدارة</a>'); }
-      delete db.adminLinks[sha(t)]; save();
-      const exp = Date.now() + 8 * 3600e3;
-      const secure = (req.headers['x-forwarded-proto'] || 'https').split(',')[0] === 'https' ? '; Secure' : '';
-      res.writeHead(302, { 'Set-Cookie': ACK + '=' + exp + '.' + ackSig(String(exp)) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800' + secure, 'Location': '/admin.html' });
-      return res.end();
+      const live = !!(rec && rec.exp > Date.now() && rec.kind !== 'pass');
+      const inner = live
+        ? '<h1>دخول لوحة الإدارة</h1><p class="sub">دوس دخول وهتفتح على الكباتن على طول. الرابط ده بيتستخدم مرة واحدة.</p><button id="b" onclick="go()">دخول</button><p id="m" class="hint"></p>'
+        : '<h1>الرابط انتهى</h1><p class="sub">الرابط ده انتهى أو اتستخدم قبل كده. اطلب رابط جديد.</p><a class="hint" href="/admin.html">لوحة الإدارة</a>';
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - دخول</title><link rel="icon" href="/favicon.png"><meta name="theme-color" content="#2b2f33"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="shared.css?v=9"><header><span>رايدو</span></header><main style="max-width:460px;margin:0 auto">' + inner + '</main><script>const T=' + JSON.stringify(t) + ';async function go(){const b=document.getElementById("b");b.disabled=true;const r=await fetch("/admin-login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({t:T})});if(r.ok)return location.replace("/admin.html");const j=await r.json().catch(()=>({}));document.getElementById("m").textContent=j.error||"الرابط انتهى أو اتستخدم قبل كده";b.disabled=false;}<\/script></body></html>');
     }
     if (url.startsWith('/api/')) {
       const h = routes[req.method + ' ' + url];
