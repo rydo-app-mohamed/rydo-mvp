@@ -313,6 +313,7 @@ async function action(req, res, url) {
       save(); return send(res, 200, db.coupons);
     }
     if (m[1] === 'complaints' && m[3] === 'resolve') { const c = db.complaints.find(x => x.id === m[2]); if (!c) return send(res, 404, {}); c.status = 'resolved'; save(); return send(res, 200, c); }
+    if (m[1] === 'drivers' && m[2] && m[3] === 'del') { const d = db.users[m[2]]; if (!d || d.role !== 'driver') return send(res, 404, {}); if (Object.values(db.rides).some(r => r.driverId === m[2] && ['accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'الكابتن في رحلة شغالة، اقفل الرحلات الأول' }); delete db.users[m[2]]; delete db.docs[m[2]]; Object.values(db.rides).forEach(r => { if (r.driverId === m[2]) { r.driverId = null; } }); db.complaints = (db.complaints || []).filter(c => c.userId !== m[2]); save(); return send(res, 200, { ok: true, removed: m[2] }); }
     if (m[1] === 'drivers' && m[2] && m[3] === 'credit') { const d = db.users[m[2]]; const amt = +b.amount; if (!d || !(amt > 0 && amt <= 5000)) return send(res, 400, {}); const topped = (d.tx || []).some(x => x.amount > 0); if (!topped && amt < MIN_FIRST_TOPUP) return send(res, 400, { error: 'أول شحن للكابتن لازم يكون ١٠٠ جنيه على الأقل' }); d.wallet = (d.wallet || 0) + amt; (d.tx = d.tx || []).push({ t: Date.now(), amount: amt, note: 'شحن من الإدارة (تجريبي)' }); save(); return send(res, 200, pub(d)); }
   }
   if ((m = url.match(/^\/api\/admin\/docs\/(\w+)$/)) && req.method === 'GET') {
