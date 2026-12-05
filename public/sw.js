@@ -1,5 +1,5 @@
 // Rydo service worker: makes the app installable and keeps the shell usable when the network drops.
-const CACHE = 'rydo-v4';
+const CACHE = 'rydo-v5';
 const SHELL = ['/index.html', '/rider.html', '/driver.html', '/terms.html', '/privacy.html', '/offline.html',
   '/shared.css', '/common.js', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-180.png', '/favicon.png'];
@@ -46,4 +46,32 @@ self.addEventListener('fetch', e => {
       .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); return res; })
       .catch(() => caches.match(req).then(hit => hit || caches.match('/offline.html')))
   );
+});
+
+// ---- Captain push: a real notification with sound, even when the app is closed or the phone is locked ----
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { try { d = { body: e.data ? e.data.text() : '' }; } catch (y) { d = {}; } }
+  const title = d.title || 'رايدو';
+  const opts = {
+    body: d.body || '', icon: '/icons/icon-192.png', badge: '/icons/icon-180.png',
+    tag: d.tag || 'rydo-ride', renotify: true, requireInteraction: true,
+    vibrate: [600, 300, 600, 300, 600], silent: false,
+    dir: 'rtl', lang: 'ar',
+    data: { url: d.url || '/driver.html', rideId: d.rideId || '', kind: d.kind || '' }
+  };
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(title, opts),
+    // a small receipt kept in the cache so the app can show the captain (or the admin) that pushes are really arriving
+    caches.open('rydo-push-log').then(c => c.put('/push-' + Date.now(), new Response(JSON.stringify({ at: Date.now(), kind: d.kind || '', rideId: d.rideId || '', title })))).catch(() => {})
+  ]));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/driver.html';
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    for (const c of cs) { if (c.url.indexOf(location.origin) === 0 && 'focus' in c) return c.focus(); }
+    return clients.openWindow(url);
+  }));
 });

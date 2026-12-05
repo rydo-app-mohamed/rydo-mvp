@@ -53,10 +53,43 @@ async function submitCaptain() {
   if (!$('#car').value.trim() || !$('#plate').value.trim()) return alert('اكتب نوع العربية ورقمها');
   signup({ car: $('#car').value.trim(), plate: $('#plate').value.trim(), color, vehicleType: vtype, photo: docs.photo, carPhoto: docs.carPhoto, docs: { idFront: docs.idFront, idBack: docs.idBack, license: docs.license } });
 }
+// ---- notifications: one tap, then every new ride reaches the captain even with the app closed ----
+let pushOn = false, alarmTimer = null, alarmFor = '';
+async function pushCheck() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return pushOn = false;
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    pushOn = !!sub && Notification.permission === 'granted';
+  } catch { pushOn = false; }
+}
+function b64ToBytes(b64) { const pad = '='.repeat((4 - b64.length % 4) % 4), raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/')); const out = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i); return out; }
+async function enablePush() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const standalone = navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return alert('المتصفح ده مش بيدعم الإشعارات. سيب التطبيق مفتوح على شاشة الطلبات علشان تسمع صوت الطلب.');
+  if (ios && !standalone) return alert('على الآيفون: دوس زر المشاركة (المربع اللي فيه سهم) واختار «إضافة إلى الشاشة الرئيسية»، وبعدها افتح رايدو من الأيقونة اللي على الشاشة وفعّل الإشعارات من هنا.');
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return alert('الإشعارات مقفولة. من إعدادات المتصفح اسمح لإشعارات موقع رايدو، وبعدها دوس «فعّل الإشعارات» تاني.');
+    const k = await api('/api/push/key');
+    if (!k || !k.key) return alert('الإشعارات مش متاحة دلوقتي على السيرفر، سيب التطبيق مفتوح.');
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(k.key) });
+    await api('/api/push/sub', 'POST', { subscription: sub.toJSON() });
+    pushOn = true; alert('تمام ✓ هتوصلك إشعارات الرحلات بصوت حتى لو التطبيق مقفول أو الشاشة مقفولة.'); poll();
+  } catch (e) { alert('مش قادر أفعل الإشعارات: ' + ((e && e.message) || e)); }
+}
+async function testPush() { try { const r = await api('/api/push/test', 'POST', {}); alert(r.sent ? 'اتبعت إشعار تجربة على الجهاز ده. لو مسمعتش صوت، اتأكد إن إشعارات الموقع مسموحة.' : 'مفيش جهاز مسجل للإشعارات. دوس «فعّل الإشعارات» الأول.'); } catch (e) { alert(e.message); } }
+function loud() { try { const a = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.45, 0.9].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.type = 'square'; o.frequency.value = 950; g.gain.value = 0.18; o.connect(g); g.connect(a.destination); o.start(a.currentTime + t); o.stop(a.currentTime + t + 0.28); }); } catch { } try { navigator.vibrate && navigator.vibrate([500, 200, 500, 200, 500]); } catch { } }
+function startAlarm(id) { if (alarmTimer && alarmFor === id) return; stopAlarm(); alarmFor = id; loud(); alarmTimer = setInterval(loud, 6000); }
+function stopAlarm() { if (alarmTimer) clearInterval(alarmTimer); alarmTimer = null; alarmFor = ''; }
+async function decline(id) { stopAlarm(); try { await api(`/api/rides/${id}/decline`, 'POST', {}); } catch (e) { alert(e.message); } poll(); }
 async function init() {
   if (!TOKEN) { $('#login').hidden = false; drawColors(); $('#plate').oninput = sv; return showSignup(); }
   try { me = await api('/api/me'); if (needPass()) return showSetPass(); if (me.role !== 'driver') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; $('#login').hidden = false; drawColors(); return; }
-  $('#app').hidden = false; map = mkMap('map');
+  $('#app').hidden = false; map = mkMap('map'); await pushCheck();
   if (navigator.geolocation) navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lng: p.coords.longitude }; if (me.online) api('/api/driver/location', 'POST', pos).catch(() => {});
     if (myMk) myMk.setLatLng([pos.lat, pos.lng]); else { myMk = L.circleMarker([pos.lat, pos.lng], { radius: 9 }).addTo(map); map.setView([pos.lat, pos.lng], 14); } }, () => {}, { enableHighAccuracy: true });
   document.body.classList.add('has-tabs'); poll(); setInterval(poll, 3000); notices(); setInterval(notices, 30000);
@@ -88,15 +121,19 @@ async function poll() {
   if ((me.wallet || 0) < MINW) return p.innerHTML = h + `<div class="card"><b>لازم تشحن محفظتك الأول</b><br>المحفظة لازم يكون فيها ${MINW} جنيه على الأقل قبل ما تستقبل طلبات، وأول شحن لازم ${MINFIRST} جنيه على الأقل. رصيدك دلوقتي ${M(me.wallet)} جنيه.<br><span class="hint">في النسخة التجريبية الإدارة هي اللي بتشحن المحفظة.</span></div>`;
   if ((me.pausedUntil || 0) > Date.now()) h += `<div class="card" style="border:2px solid #b3261e"><b>استقبالك متوقف مؤقتاً</b><br>لغيت أكتر من 5 طلبات، فاتوقف الاستقبال ساعة. تقدر ترجع بعد ${Math.max(1, Math.ceil((me.pausedUntil - Date.now()) / 60000))} دقيقة.</div>`;
   h += `<button class="${me.online ? 'red' : ''}" onclick="toggle()">${me.online ? 'أوقف الاستقبال' : 'ابدأ استقبال الرحلات'}</button>`;
+  if (me.online && !pushOn) h += `<div class="card" style="border:2px solid #f0b429"><b>فعّل الإشعارات علشان تلحق الطلبات</b><br>لما يجي طلب هيوصلك إشعار بصوت حتى لو التطبيق مقفول أو الشاشة مقفولة. محتاج تدوس «اسمح» مرة واحدة بس.<br><button onclick="enablePush()">فعّل الإشعارات</button></div>`;
+  if (me.online && pushOn) h += `<div class="card"><div class="kv"><span>إشعارات الطلبات</span><b>شغالة ✓</b></div><button class="light" onclick="testPush()">جرّب الإشعار</button></div>`;
   if (me.online) { if (pos) await api('/api/driver/location', 'POST', pos).catch(() => {}); let list = []; try { list = await api('/api/rides/open'); } catch (e) { h += `<div class="card">${e.message}</div>`; }
-    if (list.some(r => !seen.has(r.id))) { if (seen.size || list.length) beep(); } list.forEach(r => seen.add(r.id));
-    h += list.length ? list.map(r => `<div class="card"><b>${r.fare} جنيه</b> - ${r.km} كم${r.schedAt ? ` <span class="badge">مجدولة ${new Date(r.schedAt).toLocaleString('ar-EG', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}</span>` : ''} ${r.away != null ? `<span class="badge">بعيد عنك ${r.away} كم</span>` : ''} <span class="badge">${r.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'}</span>${r.toText ? '<br>' + r.toText : ''}<br>الراكب: ${r.riderName}<button onclick="accept('${r.id}')">اقبل الرحلة</button></div>`).join('') : '<div class="card">مفيش طلبات دلوقتي...</div>'; }
+    const fresh = list.filter(r => !seen.has(r.id)); list.forEach(r => seen.add(r.id));
+    if (list.length) { startAlarm(fresh.length ? fresh[0].id : list[0].id); } else stopAlarm();
+    h += list.length ? list.map(r => `<div class="card"><b>${r.fare} جنيه</b> - ${r.km} كم${r.schedAt ? ` <span class="badge">مجدولة ${new Date(r.schedAt).toLocaleString('ar-EG', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}</span>` : ''} ${r.away != null ? `<span class="badge">بعيد عنك ${r.away} كم</span>` : ''} <span class="badge">${r.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'}</span>${r.toText ? '<br>' + r.toText : ''}<br>الراكب: ${r.riderName}<button onclick="accept('${r.id}')">اقبل الرحلة</button><button class="light" onclick="decline('${r.id}')">تجاهل</button></div>`).join('') : '<div class="card">مفيش طلبات دلوقتي...</div>'; }
   p.innerHTML = h;
 }
 async function askTopup() { try { await api('/api/complaints', 'POST', { text: 'طلب شحن محفظة الكابتن - الرصيد الحالي ' + ((sum && sum.wallet) || 0) + ' جنيه' }); alert('اتبعت طلب الشحن للإدارة.'); } catch (e) { alert(e.message); } }
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.href = '/index.html?out=1'; }
 async function toggle() { try { await api('/api/driver/online', 'POST', { online: !me.online }); } catch (e) { alert(e.message); } poll(); }
-async function accept(id) { try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
+async function accept(id) { stopAlarm(); try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
 async function act(a) { let rs; if (a === 'cancel') { rs = await askReason(); if (rs === null) return; } try { await api(`/api/rides/${cur.id}/${a}`, 'POST', a === 'cancel' ? { reason: rs } : undefined);  } catch (e) { alert(e.message); } poll(); }
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}));
 init();
 </script></body></html>
