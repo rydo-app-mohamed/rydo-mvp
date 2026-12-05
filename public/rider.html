@@ -21,14 +21,14 @@
 <div class="card"><label>الاسم</label><input id="name" placeholder="مثال: أحمد محمد"><label>رقم الموبايل</label><input id="phone" placeholder="01012345678" inputmode="numeric">
 <div class="chips"><input id="otp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtp()">أرسل كود التأكيد</button></div>
 <div id="demo" class="demo" hidden></div>
-<button onclick="signup()">سجّل كراكب</button><p class="hint">عندك حساب؟ كمل بنفس الرقم، هنسجلك على طول.</p></div></div><p class="hint" style="text-align:center">بالتسجيل أنت موافق على <a href="terms.html">الشروط والأحكام</a> و<a href="privacy.html">سياسة الخصوصية</a>. للدعم: فيسبوك Rydo.Official</p><a href="index.html" class="hint">رجوع</a></main></div>
+<button onclick="signup()">سجّل كراكب</button><button class="light" onclick="showLogin()">عندك حساب؟ ادخل برقمك</button><p class="hint">عندك حساب؟ كمل بنفس الرقم، هنسجلك على طول.</p></div></div><p class="hint" style="text-align:center">بالتسجيل أنت موافق على <a href="terms.html">الشروط والأحكام</a> و<a href="privacy.html">سياسة الخصوصية</a>. للدعم: فيسبوك Rydo.Official</p><a href="index.html" class="hint">رجوع</a></main></div>
 <div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="mapwrap"><div id="map"></div><div id="msb" hidden><div class="msrow"><input id="mq" placeholder="🔍 اكتب المكان اللي رايحله" oninput="msq(this.value)" onkeydown="if(event.key==='Enter')msGo()" autocomplete="off"><button class="msbtn" onclick="msGo()">بحث</button></div><div id="mres"></div></div></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_home" onclick="setTab('home')">🚕 رحلة</div><div id="tb_trips" onclick="setTab('trips')">🕘 النشاط</div><div id="tb_offers" onclick="setTab('offers')">العروض</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
 <script>const ROLE='rider';</script><script src="common.js?v=6"></script><script>
 let qv = '', qres = [], qt = null, map, pin = {}, step = 'from', mk = {}, cur = null, drvMk = null, last = null, vt = 'car', tab = 'home', pay = 'cash', coupon = '', est = null, me = null, hist = [], stars = 0, ratedId = null, sched = '';
 document.body.classList.add('has-tabs');
 async function init() {
-  if (!TOKEN) return $('#login').hidden = false;
+  if (!TOKEN) { $('#login').hidden = false; return showSignup(); }
   try { me = await api('/api/me'); if (needPass()) return showSetPass(); if (me.role !== 'rider') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
   $('#app').hidden = false; map = mkMap('map');
   navigator.geolocation && navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 15));
