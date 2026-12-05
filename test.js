@@ -6,6 +6,7 @@ const img='data:image/jpeg;base64,/9j/4AAQSkZJRg==';const docs={idFront:img,idBa
 setTimeout(async()=>{try{
 ok((await f('/api/otp/send','POST',{phone:'01000000001'})).j.demo_code==='1234','otp send (simulated)');
 ok((await f('/api/register','POST',{name:'x',phone:'01000000001',role:'rider',otp:'9999'})).s===400,'wrong otp rejected');
+{const e=await f('/api/estimate','POST',{from:{lat:29.3084,lng:30.8428},to:{lat:29.3086,lng:30.8430}});ok(e.j.fares.car===7&&e.j.fares.moto===5,'minimum fare: car 7, moto 5 on a very short hop ('+e.j.km+' km)');}
 {const raw=await fetch(A+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'x',phone:'01000000098',role:'rider',otp:'1234'})});ok(raw.status===400,'code must be requested first (10 minute window)');}
 const r=await f('/api/register','POST',{name:'راكب',phone:'01000000001',role:'rider',otp:'1234'});
 ok((await f('/api/register','POST',{name:'ك',phone:'01000000002',role:'driver',otp:'1234',car:'x',plate:'1',vehicleType:'car'})).s===400,'captain without docs rejected');
