@@ -55,3 +55,4 @@ async function docs(id) { const d = await fetch('/api/admin/docs/' + id, { heade
   document.getElementById('docs').innerHTML = `<div class="card"><b>أوراق الكابتن</b> <button style="width:auto;padding:4px 10px" onclick="this.parentNode.remove()">إغلاق</button><br>${[['photo', 'الصورة الشخصية'], ['carPhoto', 'صورة العربية (من الأمام)'], ['idFront', 'البطاقة وش'], ['idBack', 'البطاقة ضهر'], ['license', 'الرخصة']].map(([k, n]) => d[k] ? `<p>${n}</p><img src="${d[k]}" style="max-width:100%;border-radius:10px">` : '').join('')}</div>`; window.scrollTo(0, document.body.scrollHeight); }
 load(); setInterval(() => authed && !document.activeElement.matches('input,textarea') && load(), 8000);
 </script></html>
+<script>document.addEventListener('contextmenu',e=>{const t=e.target;if(t&&t.closest&&t.closest('input,textarea,select,[contenteditable="true"]'))return;e.preventDefault()},{passive:false});</script>
