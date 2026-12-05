@@ -114,3 +114,13 @@ img,a{-webkit-user-drag:none}
 .chatrow input{flex:1;margin-top:0}
 .chatrow button{width:auto;margin-top:0;padding:12px 18px}
 .brandmark{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:900;color:#fff;opacity:.16;letter-spacing:2px}
+
+/* admin panel on a phone: each table row becomes a card so nothing is squeezed */
+@media (max-width:560px){
+  #out table{background:transparent}
+  #out table tr{display:block;background:#fff;border:1px solid var(--ln);border-radius:12px;margin:8px 0;padding:8px}
+  #out table tr:first-child{display:none}
+  #out table td{display:block;border:0;padding:2px 0;font-size:13px}
+  #out table td:last-child{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--ln)}
+  #out table td:last-child button{flex:1 1 auto;margin:0}
+}
