@@ -5,6 +5,12 @@
  font-family:inherit;font-size:17px;font-weight:800;color:#f6f0e1;background:linear-gradient(180deg,#2f7d5f,#256a50);
  box-shadow:0 14px 28px rgba(0,0,0,.28);cursor:pointer}
 #installbtn[hidden]{display:none}
+#startbtn{display:block;width:100%;max-width:420px;margin:26px auto 0;padding:20px 22px;border:0;border-radius:18px;
+ font-family:inherit;font-size:20px;font-weight:800;color:#f6f0e1;background:linear-gradient(180deg,#2f7d5f,#256a50);
+ box-shadow:0 14px 28px rgba(0,0,0,.28);cursor:pointer}
+.pick{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:15px 16px;border-radius:14px;
+ background:#2b2f33;color:#f6f0e1;text-decoration:none;font-weight:800;font-size:17px;font-family:inherit}
+.pick span{font-weight:600;font-size:13px;opacity:.8}
 .loginlink{display:block;max-width:420px;margin:10px auto 0;padding:13px 16px;border:2px solid #2f7d5f;border-radius:14px;
  text-align:center;font-weight:800;font-size:16px;color:#2f7d5f;background:#fff;text-decoration:none;font-family:inherit}
 </style>
@@ -14,13 +20,20 @@
  <div class="orb"><b></b></div><h1 id="t"></h1><h2 id="s"></h2><p id="p" class="sub"></p>
  <button id="nx" style="max-width:420px" onclick="next()">التالي</button></div>
 <div id="roles" hidden><header><span>رايدو</span></header><main>
- <h1>أنت هتستخدم رايدو كإيه؟</h1><p class="sub">اختار دورك. كل اختيار هيفتحلك مسار مختلف تماماً.</p>
- <a class="role" href="rider.html" onclick="localStorage.setItem('rydo_last_role','rider')"><h2>أنا راكب</h2><div>اطلب رحلة ملاكي أو موتوسيكل</div><div class="ok">سجّل برقم موبايلك وابدأ ←</div></a><a class="loginlink" href="rider.html?login=1" onclick="localStorage.setItem('rydo_last_role','rider')">عندك حساب؟ ادخل</a>
- <a class="role cap" href="driver.html" onclick="localStorage.setItem('rydo_last_role','driver')"><h2>أنا كابتن</h2><div>اشتغل مع رايدو واكسب</div><div>سجّل بياناتك وملفاتك ←</div></a><a class="loginlink" href="driver.html?login=1" onclick="localStorage.setItem('rydo_last_role','driver')">عندك حساب؟ ادخل</a>
-<p class="hint" style="text-align:center">بالتسجيل أنت موافق على <a href="terms.html">الشروط والأحكام</a> و<a href="privacy.html">سياسة الخصوصية</a>. للدعم: فيسبوك Rydo.Official</p>
+ <h1 style="margin-top:18px">رايدو</h1><p class="sub">مشاوير الفيوم، ملاكي أو موتوسيكل. سعر واضح قبل ما تطلب.</p>
+ <button id="startbtn" onclick="openRole()">ابدأ</button>
+ <p class="hint" style="text-align:center;margin-top:10px">زرار واحد للراكب والكابتن. لو عندك حساب هتدخل على طول.</p>
  <button id="installbtn" hidden onclick="installApp()">ثبّت التطبيق على موبايلك</button>
+ <p class="hint" style="text-align:center;margin-top:14px">بالتسجيل أنت موافق على <a href="terms.html">الشروط والأحكام</a> و<a href="privacy.html">سياسة الخصوصية</a>. للدعم: فيسبوك Rydo.Official</p>
  </main></div>
+<div id="roleSheet" class="sheet" hidden onclick="if(event.target.id==='roleSheet')this.hidden=true"><div class="sbox">
+ <b style="font-size:17px">انت داخل كإيه؟</b>
+ <a class="pick" href="rider.html" onclick="localStorage.setItem('rydo_last_role','rider')">أنا راكب<span>اطلب رحلة</span></a>
+ <a class="pick" href="driver.html" onclick="localStorage.setItem('rydo_last_role','driver')">أنا كابتن<span>استقبل رحلات واكسب</span></a>
+ <button class="sec" onclick="document.getElementById('roleSheet').hidden=true">رجوع</button>
+</div></div>
 <script>
+function openRole(){document.getElementById('roleSheet').hidden=false;}
 (function(){const q=location.search.includes('out=1');const r=localStorage.getItem('rydo_token_rider'),d=localStorage.getItem('rydo_token_driver');const last=localStorage.getItem('rydo_last_role');if(!q){if(last==='driver'&&d)return location.replace('/driver.html');if(last==='rider'&&r)return location.replace('/rider.html');if(r)return location.replace('/rider.html');if(d)return location.replace('/driver.html');}if(q||localStorage.getItem('rydo_intro')){document.addEventListener('DOMContentLoaded',()=>{document.getElementById('intro').hidden=true;document.getElementById('roles').hidden=false;});}})();
 const S=[['رايدو','توصيلة الفيوم','اطلب ملاكي أو موتوسيكل من أي مكان في الفيوم بضغطة واحدة.'],['سعر واضح','قبل ما تطلب','بتشوف الأجرة قبل الطلب، من غير مفاجآت.'],['رايدو جايلك','أسرع توصيلة في الفيوم','ملاكي أو موتوسيكل لكل مراكز الفيوم، بسعر واضح قبل الطلب.']];
 let i=0;function show(){document.getElementById('t').textContent=S[i][0];document.getElementById('s').textContent=S[i][1];document.getElementById('p').textContent=S[i][2];for(let k=0;k<3;k++)document.getElementById('d'+k).className=k==i?'on':'';document.getElementById('nx').textContent=i==2?'ابدأ':'التالي';}
