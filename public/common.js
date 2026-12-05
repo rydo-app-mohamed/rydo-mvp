@@ -22,7 +22,7 @@ function mkMap(id) { const m = L.map(id).setView(FAYOUM, 13); const osm = L.tile
 async function sendOtp() {
   const phone = $('#phone').value.trim();
   try { const r = await fetch('/api/otp/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) }); const j = await r.json(); if (!r.ok) return alert(j.error);
-    $('#demo').hidden = false; $('#demo').textContent = 'نسخة تجريبية: مفيش رسالة SMS حقيقية. الكود هو ' + j.demo_code; $('#otp').value = j.demo_code; } catch { alert('مفيش اتصال بالسيرفر'); }
+    $('#demo').hidden = false; $('#demo').textContent = 'نسخة تجريبية: مفيش رسالة SMS حقيقية. الكود هو ' + j.demo_code + ' وصالح ١٠ دقايق بس، بعدها اطلبه تاني'; $('#otp').value = j.demo_code; } catch { alert('مفيش اتصال بالسيرفر'); }
 }
 async function signup(extra) {
   const name = $('#name').value.trim(), phone = $('#phone').value.trim(), otp = $('#otp').value.trim();
@@ -82,7 +82,7 @@ async function sendOtpLogin() {
   const phone = ($('#lphone') || {}).value ? $('#lphone').value.trim() : '';
   if (!/^01\d{9}$/.test(phone)) return alert('اكتب رقم موبايل صحيح (01xxxxxxxxx)');
   try { const r = await fetch('/api/otp/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) }); const j = await r.json().catch(() => ({})); if (!r.ok) return alert(j.error || 'حصلت مشكلة');
-    if ($('#lotp')) $('#lotp').value = j.demo_code || ''; if ($('#lhint')) { $('#lhint').hidden = false; $('#lhint').textContent = 'نسخة تجريبية: مفيش SMS حقيقي. الكود هو ' + (j.demo_code || ''); } } catch { alert('مفيش اتصال بالسيرفر'); }
+    if ($('#lotp')) $('#lotp').value = j.demo_code || ''; if ($('#lhint')) { $('#lhint').hidden = false; $('#lhint').textContent = 'نسخة تجريبية: مفيش SMS حقيقي. الكود هو ' + (j.demo_code || '') + ' وصالح ١٠ دقايق بس'; } } catch { alert('مفيش اتصال بالسيرفر'); }
 }
 async function loginExisting() {
   const phone = $('#lphone').value.trim(), otp = $('#lotp').value.trim();

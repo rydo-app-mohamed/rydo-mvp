@@ -1,7 +1,7 @@
 // Rydo MVP backend - zero dependencies. Run: node server.js
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
-const DB = path.join(__dirname, 'data.json');
+const DB = process.env.DB_FILE || path.join(__dirname, 'data.json');
 let db = { users: {}, rides: {}, docs: {}, complaints: [], coupons: { RYDO10: { discount: 10, active: true, firstOnly: true } }, notices: [] };
 try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
 function normalizeDb() {
@@ -95,6 +95,10 @@ try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) {
 const PRICE = { car: { perKm: 10 }, moto: { perKm: 7 } }; // flat per-km pricing from the owner (2026-12-05): car 10 EGP/km, moto 7 EGP/km, no base fare, no minimum, no long-trip taper; real road distance is ~1.3x straight line
 const COMMISSION = 0.15, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
+const OTP_TTL = 10 * 60000; // the code is valid for 10 minutes from the moment it is requested
+const otpStore = new Map(); // phone -> expiry; in memory only, the code is short-lived
+function otpOk(phone, code) { const exp = otpStore.get(phone); return !!(exp && exp > Date.now() && String(code || '') === OTP_CODE); }
+function otpFail(code, phone) { const exp = otpStore.get(phone); if (!exp || exp <= Date.now()) return 'الكود انتهى أو مش مطلوب، اطلب كود جديد'; return 'كود التأكيد غلط'; }
 const VT = ['car', 'moto'];
 const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
@@ -134,7 +138,7 @@ const keyOk = req => { let h = String(req.headers['x-admin-key'] || ''); try { h
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const routes = {
-  'POST /api/otp/send': async (req, res) => { if (limited(req, 'otp', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' }); const b = await body(req); if (!/^01\d{9}$/.test(b.phone || '')) return send(res, 400, { error: 'رقم الموبايل غير صحيح' }); send(res, 200, { sent: true, demo: true, demo_code: OTP_CODE }); },
+  'POST /api/otp/send': async (req, res) => { if (limited(req, 'otp', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' }); const b = await body(req); if (!/^01\d{9}$/.test(b.phone || '')) return send(res, 400, { error: 'رقم الموبايل غير صحيح' }); otpStore.set(b.phone, Date.now() + OTP_TTL); send(res, 200, { sent: true, demo: true, demo_code: OTP_CODE, expiresMin: 10 }); },
   'POST /api/login': async (req, res) => { // sign in to an existing account: phone + passcode (default), or phone + code (fallback)
     if (limited(req, 'login', 30, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
     const b = await body(req); const phone = String(b.phone || '').trim();
@@ -150,7 +154,7 @@ const routes = {
       if (!ok) return send(res, 401, { error: 'الباسورد غلط' });
       return send(res, 200, { token: u.token, user: pub(u), hasPass: true });
     }
-    if (String(b.otp || '') !== OTP_CODE) return send(res, 400, { error: 'كود التأكيد غلط' });
+    if (!otpOk(phone, b.otp)) return send(res, 400, { error: otpFail(b.otp, phone) });
     return send(res, 200, { token: u.token, user: pub(u), hasPass });
   },
   'POST /api/pass/set-self': async (req, res) => { // choose a passcode while signed in (first time, or changing it)
@@ -168,7 +172,7 @@ const routes = {
     const b = await body(req);
     if (!b.phone || !b.name || !['rider', 'driver'].includes(b.role)) return send(res, 400, { error: 'بيانات ناقصة' });
     if (!/^01\d{9}$/.test(b.phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
-    if (String(b.otp || '') !== OTP_CODE && !b.resume) return send(res, 400, { error: 'كود التأكيد غلط' });
+    if (!b.resume && !otpOk(b.phone, b.otp)) return send(res, 400, { error: otpFail(b.otp, b.phone) });
     let u = Object.values(db.users).find(x => x.phone === b.phone && x.role === b.role);
     if (b.resume && !u) return send(res, 401, {});
     if (!u) {

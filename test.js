@@ -1,10 +1,12 @@
-const {spawn}=require('child_process');const s=spawn('node',['server.js'],{env:{...process.env,PORT:3111,SEED_DEMO:'0',ADMIN_HASH:require('crypto').createHash('sha256').update('rydo-admin').digest('hex')},cwd:__dirname});
-const A='http://localhost:3111';const f=async(p,m='GET',b,t,h={})=>{const r=await fetch(A+p,{method:m,headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{}),...h},body:b?JSON.stringify(b):undefined});return{s:r.status,j:await r.json().catch(()=>null)}};
+const {spawn}=require('child_process');const TESTDB=require('path').join(__dirname,'.test-data.json');try{require('fs').unlinkSync(TESTDB)}catch{}
+const s=spawn('node',['server.js'],{env:{...process.env,PORT:3111,SEED_DEMO:'0',DB_FILE:TESTDB,ADMIN_HASH:require('crypto').createHash('sha256').update('rydo-admin').digest('hex')},cwd:__dirname});
+const A='http://localhost:3111';const otpSeen=new Set();const f=async(p,m='GET',b,t,h={})=>{if((p==='/api/register'||p==='/api/login')&&b&&b.otp&&b.phone&&!otpSeen.has(b.phone)){otpSeen.add(b.phone);await fetch(A+'/api/otp/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:b.phone})});}const r=await fetch(A+p,{method:m,headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{}),...h},body:b?JSON.stringify(b):undefined});return{s:r.status,j:await r.json().catch(()=>null)}};
 const ok=(c,n)=>{console.log((c?'PASS ':'FAIL ')+n);if(!c)process.exitCode=1};const AK={'x-admin-key':'rydo-admin'};
 const img='data:image/jpeg;base64,/9j/4AAQSkZJRg==';const docs={idFront:img,idBack:img,license:img};
 setTimeout(async()=>{try{
 ok((await f('/api/otp/send','POST',{phone:'01000000001'})).j.demo_code==='1234','otp send (simulated)');
 ok((await f('/api/register','POST',{name:'x',phone:'01000000001',role:'rider',otp:'9999'})).s===400,'wrong otp rejected');
+{const raw=await fetch(A+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'x',phone:'01000000098',role:'rider',otp:'1234'})});ok(raw.status===400,'code must be requested first (10 minute window)');}
 const r=await f('/api/register','POST',{name:'راكب',phone:'01000000001',role:'rider',otp:'1234'});
 ok((await f('/api/register','POST',{name:'ك',phone:'01000000002',role:'driver',otp:'1234',car:'x',plate:'1',vehicleType:'car'})).s===400,'captain without docs rejected');
 const d=await f('/api/register','POST',{name:'كابتن',phone:'01000000002',role:'driver',otp:'1234',car:'لانسر',plate:'123',color:'أبيض',vehicleType:'car',docs,photo:img,carPhoto:img});
