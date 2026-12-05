@@ -5,7 +5,7 @@ const DB = process.env.DB_FILE || path.join(__dirname, 'data.json');
 let db = { users: {}, rides: {}, docs: {}, complaints: [], coupons: { RYDO10: { discount: 10, active: true, firstOnly: true } }, notices: [] };
 try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
 function normalizeDb() {
-  db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.adminLinks = db.adminLinks || {}; db.adminPass = db.adminPass || { set: false }; db.coupons = db.coupons || { RYDO10: { discount: 10, active: true, firstOnly: true } };
+  db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.adminLinks = db.adminLinks || {}; db.adminPass = db.adminPass || { set: false }; db.coupons = db.coupons || {}; if (db.coupons.RYDO10) delete db.coupons.RYDO10;
   if (db.coupons.RAYDO10 && !db.coupons.RYDO10) { db.coupons.RYDO10 = db.coupons.RAYDO10; delete db.coupons.RAYDO10; }
 }
 normalizeDb();
@@ -93,7 +93,10 @@ async function initDb() { // runs before listen: Neon, when configured, is the s
 const id = () => crypto.randomBytes(6).toString('hex');
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
 const PRICE = { car: { perKm: 10 }, moto: { perKm: 7 } }; // flat per-km pricing from the owner (2026-12-05): car 10 EGP/km, moto 7 EGP/km, no base fare, no minimum, no long-trip taper; real road distance is ~1.3x straight line
-const r05 = x => Math.round((+x || 0) * 2) / 2; // money a person sees is a whole or a half pound
+const r05 = x => Math.round((+x || 0) * 2) / 2;
+const loyFare = (f, t) => Math.max(MIN_FARE[t] || MIN_FARE.car, r05(f * 0.9)); // 10% off, never below the minimum
+const completedCount = u => Object.values(db.rides).filter(r => r.riderId === u.id && r.status === 'completed').length;
+const loyaltyReady = u => { if (!u || u.role !== 'rider') return false; const n = completedCount(u); return n > 0 && n % 5 === 0 && Math.floor(n / 5) > (u.loyaltyRedeemed || 0); }; // money a person sees is a whole or a half pound
 const COMMISSION = 0.15, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const OTP_TTL = 10 * 60000; // the code is valid for 10 minutes from the moment it is requested
@@ -196,7 +199,7 @@ const routes = {
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
   'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '', minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP }),
-  'POST /api/estimate': async (req, res) => { const b = await body(req); if (!b.from || !b.to || typeof b.from.lat !== 'number' || typeof b.to.lat !== 'number') return send(res, 400, { error: 'حدد مكان الانطلاق والوجهة' }); const rd = await roadKm(b.from, b.to), d = rd.km; send(res, 200, { km: +d.toFixed(1), road: rd.road, fares: { car: fare(d, 'car'), moto: fare(d, 'moto') } }); },
+  'POST /api/estimate': async (req, res) => { const b = await body(req); if (!b.from || !b.to || typeof b.from.lat !== 'number' || typeof b.to.lat !== 'number') return send(res, 400, { error: 'حدد مكان الانطلاق والوجهة' }); const rd = await roadKm(b.from, b.to), d = rd.km; const uu = auth(req), loy = loyaltyReady(uu), base = { car: fare(d, 'car'), moto: fare(d, 'moto') }; send(res, 200, { km: +d.toFixed(1), road: rd.road, loyalty: loy, base, fares: { car: loy ? loyFare(base.car, 'car') : base.car, moto: loy ? loyFare(base.moto, 'moto') : base.moto } }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
     const b = await body(req);
@@ -206,19 +209,12 @@ const routes = {
     const vtype = b.vehicleType, to = b.to;
     if (!VT.includes(vtype)) return send(res, 400, { error: 'اختار نوع المركبة' });
     const d = (await roadKm(b.from, to)).km;
-    let f = fare(d, vtype), discount = 0, coupon = '';
-    const code = String(b.coupon || '').trim().toUpperCase();
-    if (code) {
-      const c = db.coupons[code]; u.used = u.used || [];
-      if (!c || !c.active) return send(res, 400, { error: 'الكوبون غير صحيح أو موقوف' });
-      if (u.used.includes(code)) return send(res, 400, { error: 'استخدمت الكوبون ده قبل كده' });
-      if (c.firstOnly && Object.values(db.rides).some(x => x.riderId === u.id && x.status !== 'cancelled')) return send(res, 400, { error: 'الكوبون ده لأول رحلة بس' });
-      discount = Math.min(c.discount, Math.max(0, f - (MIN_FARE[vtype] || MIN_FARE.car))); coupon = code;
-    }
+    const base = fare(d, vtype), loy = loyaltyReady(u);
+    const f = loy ? loyFare(base, vtype) : base, discount = base - f, coupon = '';
     let schedAt = 0; if (b.schedAt) { schedAt = Number(b.schedAt); if (!(schedAt >= Date.now() + 14 * 60000 && schedAt <= Date.now() + 7 * 86400e3)) return send(res, 400, { error: 'ميعاد الرحلة لازم يكون بعد ربع ساعة على الأقل وفي خلال ٧ أيام' }); }
     const pm = b.payment === 'vodafone' ? 'vodafone' : 'cash';
-    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), vehicleType: vtype, fareBefore: f, discount, coupon, fare: f - discount, payment: pm, status: 'requested', schedAt, share: id() + id(), driverId: null, created: Date.now() };
-    if (coupon) u.used.push(coupon);
+    const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), vehicleType: vtype, fareBefore: base, discount, loyalty: loy, fare: f, payment: pm, status: 'requested', schedAt, share: id() + id(), driverId: null, created: Date.now() };
+    if (loy) u.loyaltyRedeemed = (u.loyaltyRedeemed || 0) + 1;
     db.rides[r.id] = r; save(); send(res, 200, r);
   },
   'GET /api/rides/current': async (req, res) => {
@@ -301,7 +297,7 @@ const routes = {
 };
 const pauseMsg = u => 'اتوقف استقبالك للطلبات ساعة لأنك لغيت أكتر من 5 طلبات. تقدر ترجع بعد ' + Math.max(1, Math.ceil(((u.pausedUntil || 0) - Date.now()) / 60000)) + ' دقيقة';
 const paused = u => (u.pausedUntil || 0) > Date.now();
-const pub = u => ({ pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: r05(u.wallet), rejected: u.rejected, hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash), hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
+const pub = u => ({ pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: r05(u.wallet), rejected: u.rejected, completedRides: u.role === 'rider' ? completedCount(u) : 0, loyaltyAvailable: loyaltyReady(u), hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash), hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
 const wd0 = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { id: d.id, hasPhoto: !!d.photo, hasCarPhoto: !!d.carPhoto, name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
 const withDriver = r => { const o = wd0(r); if (o.driver && o.driver.loc && ['accepted', 'arrived', 'started'].includes(o.status)) { const d = km(o.driver.loc, o.status === 'started' ? o.to : o.from) * 1.3; o.awayKm = +d.toFixed(1); o.etaMin = Math.max(1, Math.round(d / 30 * 60)); } return o; }; // ETA is a rough estimate: straight line x1.3 at 30 km/h
 

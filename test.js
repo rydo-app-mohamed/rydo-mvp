@@ -46,10 +46,7 @@ const fin=await f('/api/admin/data','GET',null,null,AK);ok(fin.j.stats.done===2&
 
 // --- new features ---
 const rr=await f('/api/register','POST',{name:'راكب٢',phone:'01000000004',role:'rider',otp:'1234'});const r2t=rr.j.token;
-ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'NOPE'},r2t)).s===400,'bad coupon rejected');
-const cr=await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RYDO10',payment:'vodafone'},r2t);ok(cr.j.discount===10&&cr.j.fare===cr.j.fareBefore-10&&cr.j.payment==='vodafone','RYDO10 first ride -10, vodafone recorded');
-await f(`/api/rides/${cr.j.id}/cancel`,'POST',null,r2t);
-ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RYDO10'},r2t)).s===400,'coupon not reusable');
+ok((await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}},r2t)).j.loyalty===false,'no loyalty discount before 5 completed rides');
 const qe=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}});const fx=await f('/api/rides','POST',{from,to:{lat:29.39162,lng:30.49765},vehicleType:'car'},r2t);ok(fx.j.fare===qe.j.fares.car&&!fx.j.fixed,'Qarun priced by distance, no fixed fare');{const k=qe.j.km;ok(qe.j.fares.car===Math.round(10*k)&&qe.j.fares.moto===Math.round(7*k),'flat per-km pricing: car 10/km, moto 7/km ('+k+' km = '+qe.j.fares.car+' / '+qe.j.fares.moto+')');}
 await f(`/api/rides/${fx.j.id}/cancel`,'POST',null,r2t);
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:5,comment:'ممتاز'},rt)).s===200,'rating');
@@ -124,5 +121,15 @@ ok((await fetch(A+'/api/admin/data',{headers:AK})).status===200,'the shared key 
 ok((await fetch(A+'/api/admin/data',{headers:{'x-admin-key':encodeURIComponent(P)}})).status===200,'passcode still works');
 ok((await fetch(A+'/api/admin/pass-set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:tok,pass:'another123'})})).status===403,'setup link works once only');
 ok((await fetch(A+'/admin-pass.html')).status===200,'passcode page is served');}
+{// loyalty: 5 completed rides earn a 10% discount on the next one, automatically
+ const lr=await f('/api/register','POST',{name:'ولاء',phone:'01000000096',role:'rider',otp:'1234'});const lt=lr.j.token;
+ await f('/api/driver/online','POST',{online:true},dt);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},dt);
+ for(let i=0;i<5;i++){const b=await f('/api/rides','POST',{from,to,vehicleType:'car'},lt);await f(`/api/rides/${b.j.id}/accept`,'POST',null,dt);await f(`/api/rides/${b.j.id}/arrived`,'POST',null,dt);await f(`/api/rides/${b.j.id}/start`,'POST',null,dt);await f(`/api/rides/${b.j.id}/complete`,'POST',null,dt);}
+ const est=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}},lt);ok(est.j.loyalty===true,'5 completed rides unlock the loyalty discount');
+ const lb=await f('/api/rides','POST',{from,to:{lat:29.39162,lng:30.49765},vehicleType:'car'},lt);
+ ok(lb.j.loyalty===true&&lb.j.fare===Math.max(10,Math.round(est.j.base.car*0.9*2)/2),'loyalty ride charged max(minimum, round(fare*0.9)) = '+lb.j.fare);
+ await f(`/api/rides/${lb.j.id}/cancel`,'POST',null,lt);
+ ok((await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}},lt)).j.loyalty===false,'the discount is used up after one ride');
+}
 for(const p of['/','rider.html','driver.html','admin.html','common.js'])ok((await fetch(A+'/'+p.replace(/^\//,''))).status===200,'static '+p);
 }catch(e){console.log('ERR',e);process.exitCode=1}s.kill();require('fs').rmSync(__dirname+'/data.json',{force:true})},800);
