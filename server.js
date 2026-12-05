@@ -52,12 +52,14 @@ function ensureVapid() {
   return db.vapid;
 }
 const onlineOfType = t => Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected && u.online && u.vehicleType === t && gateOk(u) && !paused(u)).length;
+const pushLog = [];
+function logPush(o) { pushLog.push({ at: Date.now(), ...o }); if (pushLog.length > 40) pushLog.shift(); }
 async function pushToDriver(u, payload) {
-  if (!webpush) return 0;
+  if (!webpush) { logPush({ to: u.id, kind: payload.kind, res: 'webpush-missing' }); return 0; }
   const subs = (db.push && db.push[u.id]) || []; let ok = 0;
   for (const s of subs.slice()) {
-    try { await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: 240, urgency: 'high' }); ok++; }
-    catch (e) { const code = e && (e.statusCode || e.status); if (code === 404 || code === 410) { db.push[u.id] = (db.push[u.id] || []).filter(x => x.endpoint !== s.endpoint); save(); } else console.log('push failed', u.id, code || (e && e.message)); }
+    try { const rr = await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: 240, urgency: 'high' }); ok++; logPush({ to: u.id, kind: payload.kind, res: 'sent', status: (rr && rr.statusCode) || 201 }); }
+    catch (e) { const code = e && (e.statusCode || e.status); logPush({ to: u.id, kind: payload.kind, res: 'failed', status: code || 0, msg: String((e && e.message) || e).slice(0, 160) }); if (code === 404 || code === 410) { db.push[u.id] = (db.push[u.id] || []).filter(x => x.endpoint !== s.endpoint); save(); } else console.log('push failed', u.id, code || (e && e.message)); }
   }
   return ok;
 }
@@ -67,6 +69,7 @@ function notifyRide(ride, kind) {
   const targets = Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected && u.vehicleType === ride.vehicleType && gateOk(u) && !paused(u) && !(ride.declined || []).includes(u.id) && ((db.push && db.push[u.id]) || []).length);
   const title = kind === 'again' ? 'الرحلة لسه مستنية.. مفيش حد قبلها' : 'رحلة جديدة قريبة منك';
   const body = ride.fare + ' جنيه • ' + ride.km + ' كم' + (ride.toText ? ' • ' + ride.toText : '') + (ride.payment === 'vodafone' ? ' • فودافون كاش' : '');
+  if (!targets.length) logPush({ ride: ride.id, kind, res: 'no-targets', online: onlineOfType(ride.vehicleType), subs: Object.values(db.users).filter(u => u.role === 'driver' && u.vehicleType === ride.vehicleType && ((db.push && db.push[u.id]) || []).length).map(u => ({ id: u.id, online: !!u.online, approved: !!u.approved, gate: gateOk(u), paused: paused(u), declined: (ride.declined || []).includes(u.id), subs: (db.push[u.id] || []).length })) });
   targets.forEach(u => pushToDriver(u, { title, body, rideId: ride.id, kind, tag: 'rydo-ride-' + ride.id, url: '/driver.html' }).catch(() => {}));
   return targets.length;
 }
@@ -324,6 +327,7 @@ const routes = {
   },
   'POST /api/push/off': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); db.push = db.push || {}; db.push[u.id] = []; save(); send(res, 200, { ok: true }); },
   'POST /api/push/test': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const n = await pushToDriver(u, { title: 'إشعار تجربة من رايدو', body: 'لو الإشعار ده وصلك بصوت، يبقى كل حاجة شغالة', kind: 'test', tag: 'rydo-test', url: '/driver.html' }); send(res, 200, { sent: n }); },
+  'GET /api/admin/pushlog': async (req, res) => { if (!keyOk(req)) return send(res, 401, {}); send(res, 200, { log: pushLog.slice(-25).reverse() }); },
   'GET /api/captains/online': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, { car: onlineOfType('car'), moto: onlineOfType('moto') }); },
   'GET /api/notices': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, db.notices.filter(n => (n.to === 'all' || n.to === u.role) && Date.now() - n.t < 86400e3).slice(-3).reverse()); },
   'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); if (String(b.text).startsWith('طلب شحن محفظة') && db.complaints.some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة'))) return send(res, 409, { error: 'طلب الشحن متبعت بالفعل ومستني رد الإدارة' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, phone: u.phone, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
