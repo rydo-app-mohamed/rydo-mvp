@@ -1,5 +1,5 @@
 // Rydo service worker: makes the app installable and keeps the shell usable when the network drops.
-const CACHE = 'rydo-v3';
+const CACHE = 'rydo-v4';
 const SHELL = ['/index.html', '/rider.html', '/driver.html', '/terms.html', '/privacy.html', '/offline.html',
   '/shared.css', '/common.js', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-180.png', '/favicon.png'];
@@ -31,11 +31,19 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // static files: cache first, refresh in the background
-  e.respondWith(
-    caches.match(req).then(hit => hit || fetch(req).then(res => {
+  // images and the manifest: cache first (they rarely change)
+  if (/\.(png|ico|webmanifest)$/.test(url.pathname)) {
+    e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(res => {
       const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
       return res;
-    }).catch(() => caches.match('/offline.html')))
+    }).catch(() => caches.match('/offline.html'))));
+    return;
+  }
+
+  // css and js: network first, so an update lands as soon as there is a connection
+  e.respondWith(
+    fetch(req)
+      .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); return res; })
+      .catch(() => caches.match(req).then(hit => hit || caches.match('/offline.html')))
   );
 });

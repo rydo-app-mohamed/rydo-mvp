@@ -102,3 +102,4 @@ html{color-scheme:only light}
 }
 .splash{min-height:100vh;min-height:100dvh}
 #map{height:42vh;height:42dvh}
+.sbox{max-height:88vh;overflow:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
