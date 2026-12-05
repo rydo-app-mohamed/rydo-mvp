@@ -92,5 +92,15 @@ for(let i=1;i<=6;i++){const q=await f('/api/rides','POST',{from,to,vehicleType:'
 const me2=await f('/api/me','GET',null,pt);ok(me2.j.pausedUntil>Date.now()+3500000,'6th cancel pauses captain ~1h');
 const q7=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt2);const a7=await f(`/api/rides/${q7.j.id}/accept`,'POST',null,pt);ok(a7.s===403&&/5/.test(a7.j.error),'paused captain cannot accept');
 const on=await f('/api/driver/online','POST',{online:true},pt);ok(on.s===403,'paused captain cannot go online');}
+{const r0=await fetch(A+'/api/admin/login-link',{method:'POST'});ok(r0.status===401,'login link needs the admin key');
+const r1=await fetch(A+'/api/admin/login-link',{method:'POST',headers:AK});const j1=await r1.json();
+ok(r1.status===200&&/\/admin-login\?t=[0-9a-f]{48}$/.test(j1.url),'admin can mint a one-time login link');
+const p1=j1.url.replace(/^https?:\/\/[^/]+/,'');
+const r2=await fetch(A+p1,{redirect:'manual'});const sc=r2.headers.get('set-cookie')||'';
+ok(r2.status===302&&/rydo_adm=/.test(sc)&&/HttpOnly/.test(sc),'login link sets an admin cookie and redirects');
+ok((await fetch(A+'/api/admin/data',{headers:{Cookie:sc.split(';')[0]}})).status===200,'cookie opens the admin data');
+ok((await fetch(A+p1,{redirect:'manual'})).status===410,'login link works once only');
+ok((await fetch(A+'/api/admin/data',{headers:{Cookie:'rydo_adm=999.bad'}})).status===401,'forged admin cookie rejected');
+ok((await fetch(A+'/api/admin/data')).status===401,'no key and no cookie is still 401');}
 for(const p of['/','rider.html','driver.html','admin.html','common.js'])ok((await fetch(A+'/'+p.replace(/^\//,''))).status===200,'static '+p);
 }catch(e){console.log('ERR',e);process.exitCode=1}s.kill();require('fs').rmSync(__dirname+'/data.json',{force:true})},800);

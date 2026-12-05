@@ -5,7 +5,7 @@ const DB = path.join(__dirname, 'data.json');
 let db = { users: {}, rides: {}, docs: {}, complaints: [], coupons: { RYDO10: { discount: 10, active: true, firstOnly: true } }, notices: [] };
 try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
 function normalizeDb() {
-  db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.coupons = db.coupons || { RYDO10: { discount: 10, active: true, firstOnly: true } };
+  db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.adminLinks = db.adminLinks || {}; db.coupons = db.coupons || { RYDO10: { discount: 10, active: true, firstOnly: true } };
   if (db.coupons.RAYDO10 && !db.coupons.RYDO10) { db.coupons.RYDO10 = db.coupons.RAYDO10; delete db.coupons.RAYDO10; }
 }
 normalizeDb();
@@ -124,7 +124,11 @@ const body = req => new Promise(r => { let s = ''; req.on('data', c => { s += c;
 const auth = req => { const t = (req.headers.authorization || '').replace('Bearer ', ''); return Object.values(db.users).find(u => u.token === t); };
 const ADMIN_HASH = process.env.ADMIN_HASH || '069388259d705a9939c3314d881d6285bacff8539daf8e56fdc23eccc0217f66'; // sha256 of the admin key (key itself lives only in the vault)
 const sha = x => require('crypto').createHash('sha256').update(x).digest('hex');
-const keyOk = req => { let h = String(req.headers['x-admin-key'] || ''); try { h = decodeURIComponent(h); } catch { } return sha(h.trim()) === ADMIN_HASH; };
+const ACK = 'rydo_adm';
+const cookiesOf = req => Object.fromEntries(String(req.headers.cookie || '').split(';').map(s => s.trim()).filter(Boolean).map(s => { const i = s.indexOf('='); return [s.slice(0, i), decodeURIComponent(s.slice(i + 1))]; }));
+const ackSig = exp => sha(exp + '|' + ADMIN_HASH);
+const ackOk = req => { const v = cookiesOf(req)[ACK]; if (!v) return false; const [exp, sig] = String(v).split('.'); if (!exp || !sig || !(Number(exp) > Date.now())) return false; return sig === ackSig(exp); };
+const keyOk = req => { let h = String(req.headers['x-admin-key'] || ''); try { h = decodeURIComponent(h); } catch { } return sha(h.trim()) === ADMIN_HASH || ackOk(req); }; // the key, or the 8h cookie a one-time login link sets
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const routes = {
@@ -221,6 +225,19 @@ const routes = {
     send(res, 200, { dbmode: neonOn ? 'neon' : 'file', drivers: Object.values(db.users).filter(u => u.role === 'driver').map(pub), riders: Object.values(db.users).filter(u => u.role === 'rider').length, complaints: db.complaints.slice(-30).reverse(), coupons: db.coupons, sos: rides.filter(r => r.sos && Date.now() - r.sos < 864e5).map(r => ({ id: r.id, rider: r.riderName, phone: r.riderPhone, at: r.sos, live: ['accepted', 'arrived', 'started'].includes(r.status), driver: (db.users[r.driverId] || {}).name || '' })), today: { trips: done.filter(r => (r.done || 0) >= t0).length, revenue: done.filter(r => (r.done || 0) >= t0).reduce((s, r) => s + r.fare, 0), commission: done.reduce((s, r) => s + (r.commission || 0), 0) }, online: Object.values(db.users).filter(u => u.role === 'driver' && u.online).length, pending: Object.values(db.users).filter(u => u.role === 'driver' && !u.approved && !u.rejected).length,
       rides: rides.slice(-50).reverse(), stats: { total: rides.length, done: rides.filter(r => r.status === 'completed').length, revenue: rides.filter(r => r.status === 'completed').reduce((s, r) => s + r.fare, 0) } });
   },
+  'POST /api/admin/login-link': async (req, res) => {
+    if (!keyOk(req)) return send(res, 401, {});
+    if (limited(req, 'alink', 10, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
+    const now = Date.now(); db.adminLinks = db.adminLinks || {};
+    for (const k of Object.keys(db.adminLinks)) if (!(db.adminLinks[k].exp > now)) delete db.adminLinks[k];
+    const t = crypto.randomBytes(24).toString('hex'); db.adminLinks[sha(t)] = { exp: now + 30 * 60000 }; save();
+    const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
+    return send(res, 200, { url: proto + '://' + req.headers.host + '/admin-login?t=' + t, expiresMin: 30 });
+  },
+  'POST /api/admin/logout': async (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': ACK + '=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
+    res.end(JSON.stringify({ ok: true }));
+  },
 };
 const pauseMsg = u => 'اتوقف استقبالك للطلبات ساعة لأنك لغيت أكتر من 5 طلبات. تقدر ترجع بعد ' + Math.max(1, Math.ceil(((u.pausedUntil || 0) - Date.now()) / 60000)) + ' دقيقة';
 const paused = u => (u.pausedUntil || 0) > Date.now();
@@ -287,6 +304,16 @@ async function action(req, res, url) {
 const app = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   try {
+    if (url === '/admin-login') {
+      const t = new URL(req.url, 'http://x').searchParams.get('t') || '';
+      const rec = t && db.adminLinks && db.adminLinks[sha(t)];
+      if (!rec || !(rec.exp > Date.now())) { res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><meta charset="utf-8"><title>رايدو</title><body style="font-family:sans-serif;direction:rtl;padding:30px;background:#2b2f33;color:#f6f0e1">الرابط ده انتهى أو اتستخدم قبل كده.<br><br><a style="color:#8fd6b4" href="/admin.html">لوحة الإدارة</a>'); }
+      delete db.adminLinks[sha(t)]; save();
+      const exp = Date.now() + 8 * 3600e3;
+      const secure = (req.headers['x-forwarded-proto'] || 'https').split(',')[0] === 'https' ? '; Secure' : '';
+      res.writeHead(302, { 'Set-Cookie': ACK + '=' + exp + '.' + ackSig(String(exp)) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800' + secure, 'Location': '/admin.html' });
+      return res.end();
+    }
     if (url.startsWith('/api/')) {
       const h = routes[req.method + ' ' + url];
       if (h) return await h(req, res);
