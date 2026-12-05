@@ -1,5 +1,5 @@
-<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رايدو</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="shared.css?v=8">
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="shared.css?v=9">
 <style>
 #installbtn{display:block;width:100%;max-width:420px;margin:18px auto 0;padding:18px 22px;border:0;border-radius:18px;
  font-family:inherit;font-size:17px;font-weight:800;color:#f6f0e1;background:linear-gradient(180deg,#2f7d5f,#256a50);
@@ -24,20 +24,34 @@ const S=[['رايدو','توصيلة الفيوم','اطلب ملاكي أو م�
 let i=0;function show(){document.getElementById('t').textContent=S[i][0];document.getElementById('s').textContent=S[i][1];document.getElementById('p').textContent=S[i][2];for(let k=0;k<3;k++)document.getElementById('d'+k).className=k==i?'on':'';document.getElementById('nx').textContent=i==2?'ابدأ':'التالي';}
 function next(){if(i<2){i++;show();}else{localStorage.setItem('rydo_intro','1');document.getElementById('intro').hidden=true;document.getElementById('roles').hidden=false;}}show();
 </script>
+<div id="iosSheet" class="sheet" hidden onclick="if(event.target.id==='iosSheet')this.hidden=true"><div class="sbox">
+ <h2 style="margin:0 0 6px">ثبّت رايدو على الآيفون</h2>
+ <p class="hint" style="margin:0 0 10px">من سفاري بس، مش من أي متصفح تاني.</p>
+ <div class="card" style="background:#2b2f33;color:#f6f0e1"><b>١.</b> دوس على زرار المشاركة ⬆️ تحت في النص.</div>
+ <div class="card" style="background:#2b2f33;color:#f6f0e1"><b>٢.</b> اختار «إضافة إلى الشاشة الرئيسية».</div>
+ <div class="card" style="background:#2b2f33;color:#f6f0e1"><b>٣.</b> دوس «إضافة». هتلاقي أيقونة رايدو مع تطبيقاتك.</div>
+ <button onclick="document.getElementById('iosSheet').hidden=true">تمام</button>
+</div></div>
 <script>
-// Rydo: service worker + in-app install button (real PWA install, not a bookmark)
-window.__rydoInstallable = false;
+// Rydo: service worker + install button (Chrome/Android prompt, or Safari steps on iPhone)
 if ('serviceWorker' in navigator) {
-  addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+  addEventListener('load', () => { navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}); });
 }
-addEventListener('beforeinstallprompt', e => {
-  e.preventDefault(); window.__rydoPrompt = e; window.__rydoInstallable = true;
-  const b = document.getElementById('installbtn'); if (b) b.hidden = false;
-});
+(function () {
+  const btn = document.getElementById('installbtn');
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (standalone) return;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (ios) { btn.textContent = 'ثبّت التطبيق على الآيفون'; btn.hidden = false; return; }
+  addEventListener('beforeinstallprompt', e => {
+    e.preventDefault(); window.__rydoPrompt = e; btn.hidden = false;
+  });
+})();
 function installApp() {
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent)) { document.getElementById('iosSheet').hidden = false; return; }
   const p = window.__rydoPrompt; if (!p) return;
   p.prompt();
-  p.userChoice.finally(() => { window.__rydoPrompt = null; const b = document.getElementById('installbtn'); if (b) b.hidden = true; });
+  p.userChoice.finally(() => { window.__rydoPrompt = null; document.getElementById('installbtn').hidden = true; });
 }
-addEventListener('appinstalled', () => { const b = document.getElementById('installbtn'); if (b) b.hidden = true; });
+addEventListener('appinstalled', () => { document.getElementById('installbtn').hidden = true; });
 </script></body></html>

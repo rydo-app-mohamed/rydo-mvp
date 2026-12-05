@@ -92,3 +92,13 @@ html{color-scheme:only light}
 #mapwrap .leaflet-top{top:62px}#mres{max-height:200px}
 
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;z-index:9999}.sbox{background:#363b40;color:#f6f0e1;width:100%;padding:16px;border-radius:16px 16px 0 0;display:grid;gap:8px}
+
+/* --- standalone app polish: notch, home bar, dynamic viewport --- */
+@supports(padding:max(0px)){
+  header{padding-top:max(12px,env(safe-area-inset-top));padding-left:max(16px,env(safe-area-inset-right));padding-right:max(16px,env(safe-area-inset-left))}
+  .tabs{padding-bottom:env(safe-area-inset-bottom)}
+  body.has-tabs main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+  .splash{padding-top:calc(24px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+}
+.splash{min-height:100vh;min-height:100dvh}
+#map{height:42vh;height:42dvh}
