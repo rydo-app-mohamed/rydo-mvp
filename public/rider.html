@@ -7,11 +7,11 @@
 <label>رقم الموبايل</label><input id="lphone" placeholder="01012345678" inputmode="numeric">
 <div id="passrow"><label>الباسورد</label><input id="lpass" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="الباسورد بتاعك">
 <button onclick="loginWithPass()">دخول</button>
-<button class="light" onclick="forgotPass()">نسيت الباسورد؟</button>
-<button class="light" onclick="showCodeLogin()">دخل بكود التأكيد بدل الباسورد</button></div>
-<div id="coderow" hidden><div class="chips"><input id="lotp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtpLogin()">أرسل كود التأكيد</button></div>
-<div id="lhint" class="demo" hidden></div>
-<button onclick="loginExisting()">دخول بالكود</button></div>
+<button class="light" onclick="forgotPass()">نسيت الباسورد؟</button></div>
+<div id="firstpass" class="card" hidden><b>الحساب ده لسه مفيش له باسورد</b><p class="hint">اكتب باسورد جديد دلوقتي، وهيبقى هو باسورد حسابك من بعد كده.</p>
+<label>الباسورد الجديد</label><input id="fp1" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل">
+<label>اكتبه تاني</label><input id="fp2" type="password" autocomplete="new-password" placeholder="نفس الباسورد">
+<button onclick="saveFirstPass()">احفظ الباسورد وادخل</button><div id="fpm" class="hint"></div></div>
 <button class="light" onclick="showSignup()">لسه جديد؟ سجّل كراكب</button></div>
 <div id="setpass" class="card" hidden><b>اختار باسورد ليك</b><p class="hint">بعد كده هتدخل برقم موبايلك والباسورد ده، من غير كود ولا رسالة.</p>
 <label>الباسورد الجديد</label><input id="np1" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل">
@@ -19,8 +19,8 @@
 <button onclick="saveMyPass()">احفظ الباسورد</button><div id="npm" class="hint"></div></div>
 <div id="signupBox" hidden><h1>سجّل كراكب</h1><p class="sub">دخول سريع برقم الموبايل، خطوة واحدة وتبقى جاهز تطلب.</p>
 <div class="card"><label>الاسم</label><input id="name" placeholder="مثال: أحمد محمد"><label>رقم الموبايل</label><input id="phone" placeholder="01012345678" inputmode="numeric">
-<div class="chips"><input id="otp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtp()">أرسل كود التأكيد</button></div>
-<div id="demo" class="demo" hidden></div>
+<label>الباسورد</label><input id="pass" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل">
+<label>اكتب الباسورد تاني</label><input id="pass2" type="password" autocomplete="new-password" placeholder="نفس الباسورد">
 <button onclick="signup()">سجّل كراكب</button><button class="light" onclick="showLogin()">عندك حساب؟ ادخل برقمك</button><p class="hint">عندك حساب؟ كمل بنفس الرقم، هنسجلك على طول.</p></div></div><p class="hint" style="text-align:center">بالتسجيل أنت موافق على <a href="terms.html">الشروط والأحكام</a> و<a href="privacy.html">سياسة الخصوصية</a>. للدعم: فيسبوك Rydo.Official</p><a href="index.html" class="hint">رجوع</a></main></div>
 <div id="app" hidden><div id="testbar"></div><div id="notices"></div><div id="mapwrap"><div id="map"></div><div id="msb" hidden><div class="msrow"><input id="mq" placeholder="🔍 اكتب المكان اللي رايحله" oninput="msq(this.value)" onkeydown="if(event.key==='Enter')msGo()" autocomplete="off"><button class="msbtn" onclick="msGo()">بحث</button></div><div id="mres"></div></div></div><main><div id="panel"></div></main>
 <div class="tabs"><div id="tb_home" onclick="setTab('home')">🚕 رحلة</div><div id="tb_trips" onclick="setTab('trips')">🕘 النشاط</div><div id="tb_offers" onclick="setTab('offers')">العروض</div><div id="tb_me" onclick="setTab('me')">حسابي</div></div></div>
@@ -37,7 +37,8 @@ async function init() {
   render();
 }
 function setPin(k, lat, lng) { pin[k] = { lat, lng }; if (mk[k]) mk[k].setLatLng([lat, lng]); else mk[k] = L.marker([lat, lng]).addTo(map).bindTooltip(k === 'from' ? 'من' : 'إلى', { permanent: true }); }
-fetch('/api/config').then(r=>r.json()).then(j=>{if(j.testMode)document.getElementById('testbar').innerHTML='<div class="testbar">نسخة تجربة: الكباتن بيتوافق عليهم تلقائي</div>'});
+// no trial banner on the rider side: a rider should never see internal test-mode copy
+fetch('/api/config').then(r=>r.json()).then(j=>{}).catch(()=>{});
 async function notices() { try { const n = await api('/api/notices'); $('#notices').innerHTML = n.map(x => `<div class="notice" style="margin:8px 14px">📢 ${x.text}</div>`).join(''); } catch { } }
 function setTab(t) { tab = t; if (t === 'trips') loadHist(); render(); }
 async function loadHist() { try { hist = await api('/api/rides/history'); } catch { } render(); }
@@ -45,7 +46,7 @@ async function poll() { try { cur = await api('/api/rides/current'); } catch (e)
 async function render() {
   ['home', 'trips', 'offers', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
   $('#map').style.display = tab === 'home' && (pin.from || cur) ? 'block' : 'none'; if (tab === 'home' && map) map.invalidateSize(); $('#msb').hidden = !($('#map').style.display === 'block' && !cur && tab === 'home');
-  const p = $('#panel');
+  const p = diffPanel($('#panel'));
   if (tab === 'trips') return p.innerHTML = '<h2>رحلاتي</h2>' + (hist.length ? hist.map(x => `<div class="card"><b>${x.status === 'completed' ? 'خلصت' : 'اتلغت'}</b> <span class="badge">${VTN[x.vehicleType]}</span> <br>${x.km} كم - ${x.fare} جنيه ${x.payment === 'vodafone' ? '(فودافون كاش)' : '(كاش)'}${x.discount ? '<br>خصم ولاء ١٠٪: ' + x.discount + ' جنيه' : ''}${x.rating ? '<br>تقييمك: ' + '★'.repeat(x.rating) : ''}<div class="hint">${new Date(x.created).toLocaleString('ar-EG')}</div>${x.status === 'completed' ? `<details><summary>الإيصال</summary><div class="kv"><span>رقم الرحلة</span><b>${x.id}</b></div><div class="kv"><span>الأجرة قبل الخصم</span><b>${x.fareBefore || x.fare} جنيه</b></div>${x.discount ? `<div class="kv"><span>خصم ولاء ١٠٪</span><b>-${x.discount} جنيه</b></div>` : ''}<div class="kv"><span>الإجمالي</span><b>${x.fare} جنيه</b></div><div class="kv"><span>الدفع</span><b>${x.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'}</b></div>${x.driver ? `<div class="kv"><span>الكابتن</span><b>${x.driver.name}</b></div><div class="kv"><span>العربية</span><b>${x.driver.car} ${x.driver.plate}</b></div>` : ''}</details>` : ''}</div>`).join('') : '<div class="card">مفيش رحلات لسه.</div>');
   if (tab === 'offers') return p.innerHTML = `<h2>العروض</h2><div class="card"><b>خصم الولاء</b><br>كل ٥ رحلات مكتملة تاخد خصم ١٠٪ على الرحلة اللي بعدها، بيتطبق لوحده من غير كود.${me.loyaltyAvailable ? '<br><b style="color:#8fd6b4">الخصم جاهز دلوقتي ✓</b>' : '<br><span class="hint">رحلاتك المكتملة: ' + (me.completedRides % 5) + ' من ٥</span>'}</div><div class="card"><b>ادعو صاحبك</b><br>كود دعوتك: <b>${me.id.slice(0, 6).toUpperCase()}</b><br><span class="hint">(عرض شكلي: مفيش تتبع للمكافأة لسه)</span><button class="light" onclick="navigator.share?navigator.share({text:'جرب رايدو، توصيلة الفيوم! كود الدعوة ${me.id.slice(0, 6).toUpperCase()} - ${location.origin}'}):alert('الكود: ${me.id.slice(0, 6).toUpperCase()}')">شارك الكود</button></div>`;
   if (tab === 'me') return p.innerHTML = `<h2>حسابي</h2><div class="card"><b>باسورد الحساب</b><p class="hint">تدخل برقم موبايلك والباسورد، من غير كود ولا رسالة.</p><button onclick="openSetPass()">${me.hasPass ? 'غيّر الباسورد' : 'اعمل باسورد'}</button></div><p class="hint"><a href="terms.html">الشروط والأحكام</a> | <a href="privacy.html">سياسة الخصوصية</a> | دعم: فيسبوك Rydo.Official</p><div class="card"><div class="kv"><span>الاسم</span><b>${me.name}</b></div><div class="kv"><span>الموبايل</span><b>${me.phone}</b></div></div><div class="card"><b>شكوى أو ملاحظة</b><textarea id="cm" rows="3" placeholder="اكتب هنا"></textarea><button onclick="complain()">ابعت</button></div><button class="sec" onclick="logout()">تسجيل خروج</button>`;
@@ -114,7 +115,7 @@ function homeHtml() {
   const IMG = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG/960px-Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG';
   return `<div class="ttl"><h1>رايح فين؟</h1><div class="hint">الفيوم، مصر</div></div>
   <input id="q" class="searchin" placeholder="🔍 دوّر على وجهتك في الفيوم" value="${qv.replace(/"/g, '')}" oninput="sq(this.value)" autocomplete="off">${qres.map((x, i) => `<div class="card kv" onclick="pickRes(${i})"><span>📍 ${x.name}<br><span class="hint">${x.full}</span></span></div>`).join('')}
-  <div class="photo" style="background-image:linear-gradient(transparent 40%,rgba(0,0,0,.7)),url('${IMG}')" onclick="startPick()"><span class="pill">🗺️ خريطة الفيوم</span><button class="pill2" onclick="event.stopPropagation();startPick()">حدد الوجهة</button><div class="cap"><b>الفيوم</b><br><span>اختار مكان النزول</span></div></div>
+  <div class="photo" style="background-color:#2f6f52;background-image:linear-gradient(transparent 40%,rgba(0,0,0,.7)),url('${IMG}')" onclick="startPick()"><span class="pill">🗺️ خريطة الفيوم</span><button class="pill2" onclick="event.stopPropagation();startPick()">حدد الوجهة</button><div class="cap"><b>الفيوم</b><br><span>اختار مكان النزول</span></div></div>
   <h3>وجهات أخيرة</h3>${rc.length ? rc.map((x, i) => `<div class="card kv" onclick="useRecent(${i})"><span>📍 ${x.toText || 'وجهة سابقة'}<br><span class="hint">${x.km} كم</span></span><b style="color:#2f6f52">${x.fare} جنيه</b></div>`).join('') : '<div class="card hint">وجهاتك الأخيرة هتظهر هنا بعد أول رحلة.</div>'}`;
 }
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.href = '/index.html?out=1'; }

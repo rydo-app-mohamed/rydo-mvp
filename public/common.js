@@ -1,6 +1,11 @@
 // Long-press on Android pops Google Lens / the search sheet over the buttons. Swallow it on the UI, leave form fields alone.
 document.addEventListener('contextmenu', e => { const t = e.target; if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return; e.preventDefault(); }, { passive: false });
 const $ = s => document.querySelector(s);
+// The app re-renders its panel every 3 seconds. Replacing innerHTML each time re-created the photos (they flashed as
+// broken boxes) and wiped anything being typed. Only write to the DOM when the markup really changed.
+function diffPanel(el) { if (!el || el.__diffed) return el; el.__diffed = true; const d = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML'); let cur = null;
+  Object.defineProperty(el, 'innerHTML', { configurable: true, get() { return d.get.call(el); }, set(h) { if (h === cur) return; cur = h; d.set.call(el, h); } }); return el; }
+
 const ST = { requested: 'بندور على كابتن...', accepted: 'الكابتن في الطريق ليك', arrived: 'الكابتن وصل', started: 'الرحلة شغالة', completed: 'الرحلة خلصت', cancelled: 'اتلغت' };
 const VTN = { car: 'ملاكي', moto: 'موتوسيكل' };
 const TK = 'rydo_token_' + ROLE, PK = 'rydo_profile_' + ROLE; // separate session per role
@@ -9,6 +14,7 @@ let TOKEN = localStorage.getItem(TK);
 async function reRegister() {
   const pr = JSON.parse(localStorage.getItem(PK) || 'null'); if (!pr) return false;
   const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pr) });
+  if (r.status === 409) { localStorage.removeItem(TK); localStorage.removeItem(PK); return false; }
   if (!r.ok) return false; const j = await r.json(); TOKEN = j.token; localStorage.setItem(TK, TOKEN); return true;
 }
 async function api(p, method = 'GET', data, retried) {
@@ -21,16 +27,13 @@ async function api(p, method = 'GET', data, retried) {
 const FAYOUM = [29.3084, 30.8428];
 let MBX = ''; const cfgP = fetch('/api/config').then(r => r.json()).then(j => { MBX = j.mapboxToken || ''; return j; }).catch(() => ({}));
 function mkMap(id) { const m = L.map(id).setView(FAYOUM, 13); const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(m); cfgP.then(() => { if (MBX) { m.removeLayer(osm); L.tileLayer('https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=' + MBX, { tileSize: 512, zoomOffset: -1, maxZoom: 19, attribution: '© Mapbox © OpenStreetMap' }).addTo(m); } }); return m; }
-async function sendOtp() {
-  const phone = $('#phone').value.trim();
-  try { const r = await fetch('/api/otp/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) }); const j = await r.json(); if (!r.ok) return alert(j.error);
-    $('#demo').hidden = false; $('#demo').textContent = 'نسخة تجريبية: مفيش رسالة SMS حقيقية. الكود هو ' + j.demo_code + ' وصالح ١٠ دقايق بس، بعدها اطلبه تاني'; $('#otp').value = j.demo_code; } catch { alert('مفيش اتصال بالسيرفر'); }
-}
 async function signup(extra) {
-  const name = $('#name').value.trim(), phone = $('#phone').value.trim(), otp = $('#otp').value.trim();
+  const name = $('#name').value.trim(), phone = $('#phone').value.trim();
+  const pass = ($('#pass') || {}).value || '', pass2 = ($('#pass2') || {}).value || '';
   if (!name || !/^01\d{9}$/.test(phone)) return alert('اكتب الاسم ورقم موبايل صحيح (01xxxxxxxxx)');
-  if (!otp) return alert('اضغط "أرسل كود التأكيد" واكتب الكود');
-  const body = { name, phone, role: ROLE, otp }; if (extra) Object.assign(body, extra);
+  if (pass.trim().length < 6) return alert('الباسورد لازم ٦ حروف على الأقل');
+  if (pass !== pass2) return alert('الباسوردين مش زي بعض');
+  const body = { name, phone, role: ROLE, pass: pass.trim() }; if (extra) Object.assign(body, extra);
   const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) return alert(j.error || 'حصلت مشكلة');
   localStorage.setItem(TK, j.token);
@@ -50,10 +53,17 @@ function pickImage(inputId, key, store, sq) {
 }
 
 // round avatar: the captain's photo, or a green circle with the first letter for captains who have no photo
-function avatarHtml(d, size) { size = size || 64; const st = `width:${size}px;height:${size}px;border-radius:50%;flex:none;`; if (d && d.hasPhoto && d.id) return `<img src="/api/avatar/${d.id}" alt="" style="${st}object-fit:cover;border:2px solid #2f7d5f">`; return `<span style="${st}display:inline-flex;align-items:center;justify-content:center;background:#2f7d5f;color:#f6f0e1;font-weight:800;font-size:${Math.round(size / 2.2)}px">${((d && d.name) || '؟').trim().charAt(0)}</span>`; }
+function avatarHtml(d, size) { size = size || 64; const st = `width:${size}px;height:${size}px;border-radius:50%;flex:none;`;
+  const ch = ((d && d.name) || '؟').trim().charAt(0), fs = Math.round(size / 2.2);
+  const ph = `<span style="${st}display:inline-flex;align-items:center;justify-content:center;background:#2f7d5f;color:#f6f0e1;font-weight:800;font-size:${fs}px">${ch}</span>`;
+  if (d && d.hasPhoto && d.id) return `<span style="position:relative;${st}display:inline-flex">${ph}<img src="/api/avatar/${d.id}" alt="" onerror="this.remove()" style="position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;border:2px solid #2f7d5f"></span>`;
+  return ph; }
 
 // small tappable car photo (opens full size); fallback is a car icon box for captains without one
-function carThumbHtml(d, size) { size = size || 56; const st = `width:${size}px;height:${size}px;border-radius:12px;flex:none;`; if (d && d.hasCarPhoto && d.id) return `<img src="/api/carphoto/${d.id}" alt="صورة العربية" onclick="zoomImg(this.src)" style="${st}object-fit:cover;border:2px solid #2f7d5f;cursor:pointer">`; return `<span style="${st}display:inline-flex;align-items:center;justify-content:center;background:#363b40;border:2px dashed #2f7d5f;font-size:${Math.round(size / 2)}px">🚗</span>`; }
+function carThumbHtml(d, size) { size = size || 56; const st = `width:${size}px;height:${size}px;border-radius:12px;flex:none;`;
+  const ph = `<span style="${st}display:inline-flex;align-items:center;justify-content:center;background:#363b40;border:2px dashed #2f7d5f;font-size:${Math.round(size / 2)}px">🚗</span>`;
+  if (d && d.hasCarPhoto && d.id) return `<span style="position:relative;${st}display:inline-flex">${ph}<img src="/api/carphoto/${d.id}" alt="صورة العربية" onclick="zoomImg(this.src)" onerror="this.remove()" style="position:absolute;inset:0;width:100%;height:100%;border-radius:12px;object-fit:cover;border:2px solid #2f7d5f;cursor:pointer"></span>`;
+  return ph; }
 function zoomImg(src) { const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:99999;display:flex;align-items:center;justify-content:center;padding:14px'; o.onclick = () => o.remove(); o.innerHTML = `<img src="${src}" style="max-width:100%;max-height:100%;border-radius:14px">`; document.body.appendChild(o); }
 
 // in-app chat (simple): shows last messages, send via prompt so polling never wipes a half-typed text
@@ -67,7 +77,6 @@ function beep() { try { const a = new (window.AudioContext || window.webkitAudio
 function M(x) { const n = Math.round((+x || 0) * 2) / 2; return Number.isInteger(n) ? String(n) : n.toFixed(1); }
 function showLogin() { const s = $('#signin'), b = $('#signupBox'); if (b) b.hidden = true; if (s) s.hidden = false; }
 function showSignup() { const s = $('#signin'), b = $('#signupBox'); if (s) s.hidden = true; if (b) { b.hidden = false; const n = $('#name'); if (n) n.focus(); } }
-function showCodeLogin() { const c = $('#coderow'), p = $('#passrow'); if (c) c.hidden = false; if (p) p.hidden = true; }
 function forgotPass() { alert('لو نسيت الباسورد، اطلب من الإدارة رابط جديد يخليك تحط باسورد تاني. الدعم على فيسبوك: Rydo.Official'); }
 async function loginWithPass() {
   const phone = $('#lphone').value.trim(), pass = $('#lpass').value;
@@ -76,29 +85,23 @@ async function loginWithPass() {
   let r, j;
   try { r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, pass, role: ROLE }) }); j = await r.json().catch(() => ({})); }
   catch { return alert('مفيش اتصال بالسيرفر، حاول تاني'); }
-  if (r.status === 409) { showCodeLogin(); return alert(j.error || 'اختار باسورد الأول بالكود'); }
+  if (r.status === 409) { if (j.needsPass) return showFirstPass(phone); return alert(j.error || 'محتاج باسورد من الإدارة'); }
   if (r.status === 404) { if ($('#phone')) $('#phone').value = phone; return showSignup(); }
   if (!r.ok) return alert(j.error || 'الباسورد غلط');
   localStorage.setItem(TK, j.token); location.reload();
 }
-async function sendOtpLogin() {
-  const phone = ($('#lphone') || {}).value ? $('#lphone').value.trim() : '';
-  if (!/^01\d{9}$/.test(phone)) return alert('اكتب رقم موبايل صحيح (01xxxxxxxxx)');
-  try { const r = await fetch('/api/otp/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) }); const j = await r.json().catch(() => ({})); if (!r.ok) return alert(j.error || 'حصلت مشكلة');
-    if ($('#lotp')) $('#lotp').value = j.demo_code || ''; if ($('#lhint')) { $('#lhint').hidden = false; $('#lhint').textContent = 'نسخة تجريبية: مفيش SMS حقيقي. الكود هو ' + (j.demo_code || '') + ' وصالح ١٠ دقايق بس'; } } catch { alert('مفيش اتصال بالسيرفر'); }
-}
-async function loginExisting() {
-  const phone = $('#lphone').value.trim(), otp = $('#lotp').value.trim();
-  if (!/^01\d{9}$/.test(phone)) return alert('اكتب رقم موبايل صحيح (01xxxxxxxxx)');
-  if (!otp) return alert('اضغط "أرسل كود التأكيد" واكتب الكود');
+// a rider account from before passwords: set the first password right here
+function showFirstPass(phone) { const s = $('#signin'), f = $('#firstpass'); if (s) s.hidden = true; if (f) { f.hidden = false; f.dataset.phone = phone; const i = $('#fp1'); if (i) i.focus(); } }
+async function saveFirstPass() {
+  const f = $('#firstpass'), phone = (f && f.dataset.phone) || ($('#lphone') || {}).value || '';
+  const a = ($('#fp1') || {}).value || '', b = ($('#fp2') || {}).value || '', m = $('#fpm');
+  if (a.trim().length < 6) return m.textContent = 'الباسورد لازم ٦ حروف على الأقل';
+  if (a !== b) return m.textContent = 'الباسوردين مش زي بعض';
   let r, j;
-  try { r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, otp, role: ROLE }) }); j = await r.json().catch(() => ({})); }
-  catch { return alert('مفيش اتصال بالسيرفر، حاول تاني'); }
-  if (r.status === 404) { if ($('#phone')) $('#phone').value = phone; return showSignup(); }
-  if (!r.ok) return alert(j.error || 'حصلت مشكلة');
-  localStorage.setItem(TK, j.token);
-  if (!j.hasPass) localStorage.setItem('rydo_needpass_' + ROLE, '1');
-  location.reload();
+  try { r = await fetch('/api/pass/set-first', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, pass: a.trim() }) }); j = await r.json().catch(() => ({})); }
+  catch { return m.textContent = 'مفيش اتصال بالسيرفر'; }
+  if (!r.ok) return m.textContent = j.error || 'حصلت مشكلة';
+  localStorage.setItem(TK, j.token); location.reload();
 }
 async function saveMyPass() {
   const a = $('#np1').value.trim(), b = $('#np2').value.trim(), m = $('#npm');

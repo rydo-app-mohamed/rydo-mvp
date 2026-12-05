@@ -7,11 +7,11 @@
 <label>رقم الموبايل</label><input id="lphone" placeholder="01012345678" inputmode="numeric">
 <div id="passrow"><label>الباسورد</label><input id="lpass" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="الباسورد بتاعك">
 <button onclick="loginWithPass()">دخول</button>
-<button class="light" onclick="forgotPass()">نسيت الباسورد؟</button>
-<button class="light" onclick="showCodeLogin()">دخل بكود التأكيد بدل الباسورد</button></div>
-<div id="coderow" hidden><div class="chips"><input id="lotp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtpLogin()">أرسل كود التأكيد</button></div>
-<div id="lhint" class="demo" hidden></div>
-<button onclick="loginExisting()">دخول بالكود</button></div>
+<button class="light" onclick="forgotPass()">نسيت الباسورد؟</button></div>
+<div id="firstpass" class="card" hidden><b>الحساب ده لسه مفيش له باسورد</b><p class="hint">اكتب باسورد جديد دلوقتي، وهيبقى هو باسورد حسابك من بعد كده.</p>
+<label>الباسورد الجديد</label><input id="fp1" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل">
+<label>اكتبه تاني</label><input id="fp2" type="password" autocomplete="new-password" placeholder="نفس الباسورد">
+<button onclick="saveFirstPass()">احفظ الباسورد وادخل</button><div id="fpm" class="hint"></div></div>
 <button class="light" onclick="showSignup()">لسه جديد؟ سجّل ككابتن</button></div>
 <div id="setpass" class="card" hidden><b>اختار باسورد ليك</b><p class="hint">بعد كده هتدخل برقم موبايلك والباسورد ده، من غير كود ولا رسالة.</p>
 <label>الباسورد الجديد</label><input id="np1" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل">
@@ -19,8 +19,8 @@
 <button onclick="saveMyPass()">احفظ الباسورد</button><div id="npm" class="hint"></div></div>
 <div id="signupBox" hidden><h1>سجّل ككابتن</h1><p class="sub">اكتب بياناتك وبيانات العربية، وفي النسخة التجريبية طلبك بيتقبل على طول.</p>
 <div class="card"><label>الاسم</label><input id="name" placeholder="مثال: أحمد محمد"><label>رقم الموبايل</label><input id="phone" placeholder="01012345678" inputmode="numeric">
-<div class="chips"><input id="otp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtp()">أرسل كود التأكيد</button></div>
-<div id="demo" class="demo" hidden></div>
+<label>الباسورد</label><input id="pass" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل">
+<label>اكتب الباسورد تاني</label><input id="pass2" type="password" autocomplete="new-password" placeholder="نفس الباسورد">
 <label>صورتك الشخصية (إجبارية)</label>
 <div class="doc"><span>صورة وشك واضحة</span><span id="pv_photo"></span><input type="file" id="f0" accept="image/*" hidden onchange="pickImage('f0','photo',docs,true)"><button class="light" style="width:auto;margin:0;padding:8px 12px" onclick="$('#f0').click()">كاميرا / معرض</button></div>
 <p class="hint">الراكب هيشوف صورتك لما تقبل رحلته، فاختار صورة واضحة لوشك.</p>
@@ -65,7 +65,7 @@ fetch('/api/config').then(r=>r.json()).then(j=>{MINW = j.minWallet || 20; MINFIR
 async function notices() { try { const n = await api('/api/notices'); $('#notices').innerHTML = n.map(x => `<div class="notice" style="margin:8px 14px">📢 ${x.text}</div>`).join(''); } catch { } }
 function setTab(t) { tab = t; poll(); }
 async function poll() {
-  const p = $('#panel');
+  const p = diffPanel($('#panel'));
   try { me = await api('/api/me'); cur = await api('/api/rides/current'); } catch (e) { p.innerHTML = `<div class="card">${e.message}</div>`; return; }
   ['req', 'earn', 'wal', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
   $('#map').style.display = tab === 'req' ? 'block' : 'none'; if (tab === 'req') map.invalidateSize();

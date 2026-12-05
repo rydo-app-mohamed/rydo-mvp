@@ -107,10 +107,6 @@ const GATE_MSG = 'لازم تشحن محفظتك (٢٠ جنيه على الأق�
 const GATE_MSG_TRIAL_DONE = 'خلصت رحلاتك المجانية، اشحن محفظتك علشان تستقبل طلبات';
 const gateMsg = u => (u.freeRides || 0) > 0 ? GATE_MSG : GATE_MSG_TRIAL_DONE;
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
-const OTP_TTL = 10 * 60000; // the code is valid for 10 minutes from the moment it is requested
-const otpStore = new Map(); // phone -> expiry; in memory only, the code is short-lived
-function otpOk(phone, code) { const exp = otpStore.get(phone); return !!(exp && exp > Date.now() && String(code || '') === OTP_CODE); }
-function otpFail(code, phone) { const exp = otpStore.get(phone); if (!exp || exp <= Date.now()) return 'الكود انتهى أو مش مطلوب، اطلب كود جديد'; return 'كود التأكيد غلط'; }
 const VT = ['car', 'moto'];
 const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
@@ -151,24 +147,39 @@ const keyOk = req => { let h = String(req.headers['x-admin-key'] || ''); try { h
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const routes = {
-  'POST /api/otp/send': async (req, res) => { if (limited(req, 'otp', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' }); const b = await body(req); if (!/^01\d{9}$/.test(b.phone || '')) return send(res, 400, { error: 'رقم الموبايل غير صحيح' }); otpStore.set(b.phone, Date.now() + OTP_TTL); send(res, 200, { sent: true, demo: true, demo_code: OTP_CODE, expiresMin: 10 }); },
-  'POST /api/login': async (req, res) => { // sign in to an existing account: phone + passcode (default), or phone + code (fallback)
+  'POST /api/login': async (req, res) => { // phone + password only, no codes anywhere
     if (limited(req, 'login', 30, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
     const b = await body(req); const phone = String(b.phone || '').trim();
     if (!/^01\d{9}$/.test(phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
     const role = ['rider', 'driver'].includes(b.role) ? b.role : 'rider';
     const u = Object.values(db.users).find(x => x.phone === phone && x.role === role);
     if (!u) return send(res, 404, { error: 'مفيش حساب بالرقم ده، سجّل الأول' });
+    const pass = String(b.pass || '');
+    if (!pass) return send(res, 400, { error: 'اكتب الباسورد' });
     const hasPass = !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash);
-    if (b.pass !== undefined && b.pass !== null && String(b.pass) !== '') {
-      if (!hasPass) return send(res, 409, { error: 'مفيش باسورد للحساب ده لسه، ادخل بكود التأكيد واختار باسورد', needCode: true });
-      const h = pbk(String(b.pass), u.pass.salt);
-      const ok = h.length === u.pass.hash.length && crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(u.pass.hash, 'hex'));
-      if (!ok) return send(res, 401, { error: 'الباسورد غلط' });
-      return send(res, 200, { token: u.token, user: pub(u), hasPass: true });
+    if (!hasPass) {
+      // accounts created before passwords existed: a rider may set one on the spot, a captain must get an admin link (his wallet matters)
+      if (role === 'driver') return send(res, 409, { error: 'حساب الكابتن ده محتاج باسورد من الإدارة. اطلب رابط باسورد من الإدارة على فيسبوك Rydo.Official.', adminLink: true });
+      return send(res, 409, { error: 'الحساب ده لسه مفيش له باسورد. اكتب باسورد جديد دلوقتي وهيتحفظ ويبقى باسوردك.', needsPass: true });
     }
-    if (!otpOk(phone, b.otp)) return send(res, 400, { error: otpFail(b.otp, phone) });
-    return send(res, 200, { token: u.token, user: pub(u), hasPass });
+    const h = pbk(pass, u.pass.salt);
+    const ok = h.length === u.pass.hash.length && crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(u.pass.hash, 'hex'));
+    if (!ok) return send(res, 401, { error: 'الباسورد غلط' });
+    return send(res, 200, { token: u.token, user: pub(u), hasPass: true });
+  },
+  'POST /api/pass/set-first': async (req, res) => { // first password for a rider account created before passwords existed
+    if (limited(req, 'setfirst', 10, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
+    const b = await body(req); const phone = String(b.phone || '').trim();
+    if (!/^01\d{9}$/.test(phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
+    const u = Object.values(db.users).find(x => x.phone === phone && x.role === 'rider');
+    if (!u) return send(res, 404, { error: 'مفيش حساب بالرقم ده' });
+    if (u.pass && u.pass.set) return send(res, 409, { error: 'الحساب ده عنده باسورد بالفعل. لو نسيته اطلب رابط باسورد من الإدارة.' });
+    const pass = String(b.pass || '').trim();
+    if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' });
+    if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    u.pass = { set: true, salt, hash: pbk(pass, salt), at: Date.now() }; save();
+    return send(res, 200, { token: u.token, user: pub(u), hasPass: true });
   },
   'POST /api/pass/set-self': async (req, res) => { // choose a passcode while signed in (first time, or changing it)
     const u = auth(req); if (!u) return send(res, 401, {});
@@ -185,9 +196,11 @@ const routes = {
     const b = await body(req);
     if (!b.phone || !b.name || !['rider', 'driver'].includes(b.role)) return send(res, 400, { error: 'بيانات ناقصة' });
     if (!/^01\d{9}$/.test(b.phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
-    if (!b.resume && !otpOk(b.phone, b.otp)) return send(res, 400, { error: otpFail(b.otp, b.phone) });
+    const newPass = String(b.pass || '').trim();
+    if (!b.resume) { if (newPass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' }); if (newPass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' }); }
     let u = Object.values(db.users).find(x => x.phone === b.phone && x.role === b.role);
     if (b.resume && !u) return send(res, 401, {});
+    if (u && !b.resume) return send(res, 409, { error: 'الرقم ده مسجل بالفعل. ادخل برقمك والباسورد.' });
     if (!u) {
       if (b.role === 'driver') {
         if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(String(b.photo || ''))) return send(res, 400, { error: 'لازم ترفع صورتك الشخصية (JPG أو PNG)' });
@@ -200,6 +213,7 @@ const routes = {
       u = { id: id(), phone: b.phone, name: b.name, role: b.role, token: id() + id(), approved: b.role === 'rider' || process.env.AUTO_APPROVE === '1', online: false,
         car: b.car || '', plate: b.plate || '', color: b.color || '', vehicleType: b.role === 'driver' ? b.vehicleType : '', wallet: b.role === 'driver' ? TRIAL_CREDIT : START_WALLET, trialCredit: b.role === 'driver' ? TRIAL_CREDIT : 0, freeRides: b.role === 'driver' ? TRIAL_FREE_RIDES : 0, tx: b.role === 'driver' ? [{ t: Date.now(), amount: TRIAL_CREDIT, note: 'رصيد تجريبي من رايدو' }] : [], rejected: false, ratingSum: 0, ratingCount: 0, photo: b.role === 'driver' ? String(b.photo) : '', carPhoto: b.role === 'driver' ? String(b.carPhoto) : '' };
       db.users[u.id] = u;
+      { const salt = crypto.randomBytes(16).toString('hex'); u.pass = { set: true, salt, hash: pbk(newPass, salt), at: Date.now() }; }
       if (b.role === 'driver' && !['idFront', 'idBack', 'license'].every(k => /^data:image\/(jpeg|png|webp);base64,/.test(String(b.docs[k])))) return send(res, 400, { error: 'الصور لازم تكون JPG أو PNG' });
       if (b.role === 'driver') db.docs[u.id] = { idFront: String(b.docs.idFront).slice(0, 2e6), idBack: String(b.docs.idBack).slice(0, 2e6), license: String(b.docs.license).slice(0, 2e6) };
     }
@@ -276,7 +290,7 @@ const routes = {
     if (!keyOk(req)) return send(res, 401, {});
     const rides = Object.values(db.rides);
     const t0 = day0(), done = rides.filter(r => r.status === 'completed');
-    send(res, 200, { dbmode: neonOn ? 'neon' : 'file', drivers: Object.values(db.users).filter(u => u.role === 'driver').map(pub), riders: Object.values(db.users).filter(u => u.role === 'rider').length, complaints: db.complaints.slice(-30).reverse(), coupons: db.coupons, sos: rides.filter(r => r.sos && Date.now() - r.sos < 864e5).map(r => ({ id: r.id, rider: r.riderName, phone: r.riderPhone, at: r.sos, live: ['accepted', 'arrived', 'started'].includes(r.status), driver: (db.users[r.driverId] || {}).name || '' })), today: { trips: done.filter(r => (r.done || 0) >= t0).length, revenue: done.filter(r => (r.done || 0) >= t0).reduce((s, r) => s + r.fare, 0), commission: done.reduce((s, r) => s + (r.commission || 0), 0) }, online: Object.values(db.users).filter(u => u.role === 'driver' && u.online).length, pending: Object.values(db.users).filter(u => u.role === 'driver' && !u.approved && !u.rejected).length,
+    send(res, 200, { dbmode: neonOn ? 'neon' : 'file', drivers: Object.values(db.users).filter(u => u.role === 'driver').map(pub), riders: Object.values(db.users).filter(u => u.role === 'rider').length, riderList: Object.values(db.users).filter(u => u.role === 'rider').sort((a, b) => (b.created || 0) - (a.created || 0)).slice(0, 60).map(u => ({ id: u.id, name: u.name, phone: u.phone, completed: completedCount(u), joined: u.created || 0, hasPass: !!(u.pass && u.pass.set) })),  complaints: db.complaints.slice(-30).reverse(), coupons: db.coupons, sos: rides.filter(r => r.sos && Date.now() - r.sos < 864e5).map(r => ({ id: r.id, rider: r.riderName, phone: r.riderPhone, at: r.sos, live: ['accepted', 'arrived', 'started'].includes(r.status), driver: (db.users[r.driverId] || {}).name || '' })), today: { trips: done.filter(r => (r.done || 0) >= t0).length, revenue: done.filter(r => (r.done || 0) >= t0).reduce((s, r) => s + r.fare, 0), commission: done.reduce((s, r) => s + (r.commission || 0), 0) }, online: Object.values(db.users).filter(u => u.role === 'driver' && u.online).length, pending: Object.values(db.users).filter(u => u.role === 'driver' && !u.approved && !u.rejected).length,
       rides: rides.slice(-50).reverse(), stats: { total: rides.length, done: rides.filter(r => r.status === 'completed').length, revenue: rides.filter(r => r.status === 'completed').reduce((s, r) => s + r.fare, 0) } });
   },
   'POST /api/admin/login-link': async (req, res) => {
