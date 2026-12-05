@@ -135,16 +135,34 @@ const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 
 const routes = {
   'POST /api/otp/send': async (req, res) => { if (limited(req, 'otp', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' }); const b = await body(req); if (!/^01\d{9}$/.test(b.phone || '')) return send(res, 400, { error: 'رقم الموبايل غير صحيح' }); send(res, 200, { sent: true, demo: true, demo_code: OTP_CODE }); },
-  'POST /api/login': async (req, res) => { // sign in to an existing account: phone + code, no re-registration
-    if (limited(req, 'login', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
-    const b = await body(req); const phone = String(b.phone || '').trim(), otp = String(b.otp || '').trim();
+  'POST /api/login': async (req, res) => { // sign in to an existing account: phone + passcode (default), or phone + code (fallback)
+    if (limited(req, 'login', 30, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
+    const b = await body(req); const phone = String(b.phone || '').trim();
     if (!/^01\d{9}$/.test(phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
-    if (otp !== OTP_CODE) return send(res, 400, { error: 'كود التأكيد غلط' });
     const role = ['rider', 'driver'].includes(b.role) ? b.role : 'rider';
     const u = Object.values(db.users).find(x => x.phone === phone && x.role === role);
     if (!u) return send(res, 404, { error: 'مفيش حساب بالرقم ده، سجّل الأول' });
-    return send(res, 200, { token: u.token, user: pub(u) });
+    const hasPass = !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash);
+    if (b.pass !== undefined && b.pass !== null && String(b.pass) !== '') {
+      if (!hasPass) return send(res, 409, { error: 'مفيش باسورد للحساب ده لسه، ادخل بكود التأكيد واختار باسورد', needCode: true });
+      const h = pbk(String(b.pass), u.pass.salt);
+      const ok = h.length === u.pass.hash.length && crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(u.pass.hash, 'hex'));
+      if (!ok) return send(res, 401, { error: 'الباسورد غلط' });
+      return send(res, 200, { token: u.token, user: pub(u), hasPass: true });
+    }
+    if (String(b.otp || '') !== OTP_CODE) return send(res, 400, { error: 'كود التأكيد غلط' });
+    return send(res, 200, { token: u.token, user: pub(u), hasPass });
   },
+  'POST /api/pass/set-self': async (req, res) => { // choose a passcode while signed in (first time, or changing it)
+    const u = auth(req); if (!u) return send(res, 401, {});
+    const b = await body(req); const pass = String(b.pass || '').trim();
+    if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' });
+    if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    u.pass = { set: true, salt, hash: pbk(pass, salt), at: Date.now() }; save();
+    return send(res, 200, { ok: true });
+  },
+
   'POST /api/register': async (req, res) => {
     if (limited(req, 'reg', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
     const b = await body(req);
@@ -331,6 +349,14 @@ async function action(req, res, url) {
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
     return send(res, 200, { ...(db.docs[m[1]] || {}), photo: (db.users[m[1]] && db.users[m[1]].photo) || '', carPhoto: (db.users[m[1]] && db.users[m[1]].carPhoto) || '' });
   }
+  if ((m = url.match(/^\/api\/admin\/users\/(\w+)\/pass-link$/)) && req.method === 'POST') {
+    if (!keyOk(req)) return send(res, 401, {});
+    const d = db.users[m[1]]; if (!d) return send(res, 404, {});
+    const t = id() + id(); db.loginLinks = db.loginLinks || {};
+    db.loginLinks[sha(t)] = { uid: d.id, kind: 'userpass', exp: Date.now() + 60 * 60000 }; save();
+    const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
+    return send(res, 200, { url: proto + '://' + req.headers.host + '/pass-set?t=' + t, expiresMin: 60 });
+  }
   if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/link$/)) && req.method === 'POST') {
     if (!keyOk(req)) return send(res, 401, {});
     const d = db.users[m[1]]; if (!d || d.role !== 'driver') return send(res, 404, {});
@@ -344,6 +370,17 @@ async function action(req, res, url) {
     const d = db.users[m[1]]; if (!d) return send(res, 404, {}); d.approved = m[2] === 'approve'; d.rejected = m[2] === 'reject'; if (!d.approved) d.online = false; save(); return send(res, 200, pub(d));
   }
   return false;
+}
+
+// one-time passcode setup link for a captain or rider: GET only shows the form (a WhatsApp preview must not burn it), the POST saves the passcode
+async function userPassPage(req, res) {
+  const t = new URL(req.url, 'http://x').searchParams.get('t') || '';
+  const rec = t && db.loginLinks && db.loginLinks[sha(t)];
+  const live = !!(rec && rec.exp > Date.now() && rec.kind === 'userpass' && db.users[rec.uid]);
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  const head = '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - باسورد</title><link rel="icon" href="/favicon.png"><meta name="theme-color" content="#2b2f33"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/shared.css?v=9"><header><span>رايدو</span></header><main style="max-width:460px;margin:0 auto">';
+  if (!live) return res.end(head + '<h1>الرابط انتهى</h1><p class="sub">الرابط ده اتستخدم قبل كده أو خلص وقته. اطلب من الإدارة رابط جديد.</p></main></body></html>');
+  res.end(head + '<h1 style="font-size:24px">اختار باسورد ليك</h1><p class="sub">بعد كده هتدخل برقم موبايلك والباسورد ده من أي موبايل، من غير كود ولا رسالة.</p><div id="form"><label>الباسورد الجديد</label><input id="p1" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="٦ حروف على الأقل"><label>اكتبه تاني</label><input id="p2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="نفس الباسورد"><button onclick="save()">احفظ الباسورد</button><div id="m" class="hint"></div></div><script>const T=' + JSON.stringify(t) + ';async function save(){const a=document.getElementById("p1").value.trim(),b=document.getElementById("p2").value.trim(),m=document.getElementById("m");if(a.length<6)return m.textContent="الباسورد لازم ٦ حروف على الأقل";if(a!==b)return m.textContent="الباسوردين مش زي بعض";const r=await fetch("/pass-set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({t:T,pass:a})});const j=await r.json().catch(()=>({}));if(!r.ok)return m.textContent=j.error||"حصلت مشكلة";try{localStorage.setItem("rydo_token_"+j.role,j.token);}catch(e){}m.textContent="تم ✓";location.replace(j.role==="driver"?"/driver.html":"/rider.html");}<\/script></main></body></html>');
 }
 
 // one-time captain login link: GET only shows a button (a WhatsApp preview must not burn it), the POST behind it signs the captain in
@@ -360,6 +397,21 @@ async function driverLoginPage(req, res) {
 const app = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   try {
+    if (url === '/pass-set') {
+      if (req.method === 'POST') {
+        const b = await body(req); const tt = String(b.t || ''), pass = String(b.pass || '').trim();
+        const rec = tt && db.loginLinks && db.loginLinks[sha(tt)];
+        if (!rec || !(rec.exp > Date.now()) || rec.kind !== 'userpass') return send(res, 410, { error: 'الرابط انتهى أو اتستخدم قبل كده' });
+        if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' });
+        if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' });
+        const u = db.users[rec.uid]; if (!u) { delete db.loginLinks[sha(tt)]; save(); return send(res, 404, { error: 'الحساب مش موجود' }); }
+        const salt = crypto.randomBytes(16).toString('hex');
+        u.pass = { set: true, salt, hash: pbk(pass, salt), at: Date.now() };
+        delete db.loginLinks[sha(tt)]; save();
+        return send(res, 200, { ok: true, token: u.token, role: u.role });
+      }
+      return userPassPage(req, res);
+    }
     if (url === '/driver-login') {
       if (req.method === 'POST') {
         const b = await body(req); const tt = String(b.t || '');

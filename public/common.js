@@ -60,9 +60,22 @@ const REASONS = ['غيرت رأيي', 'الانتظار طويل', 'طلبت ب�
 function askReason() { return new Promise(res => { const d = document.createElement('div'); d.className = 'sheet'; d.innerHTML = '<div class="sbox"><b>سبب الإلغاء؟</b>' + REASONS.map((x, k) => '<button class="light" data-k="' + k + '">' + x + '</button>').join('') + '<button class="sec" data-k="-1">رجوع</button></div>'; d.onclick = e => { const b = e.target.closest('button'); if (!b && e.target !== d) return; document.body.removeChild(d); res(b && +b.dataset.k >= 0 ? REASONS[+b.dataset.k] : null); }; document.body.appendChild(d); }); }
 function beep() { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(); o.connect(a.destination); o.frequency.value = 880; o.start(); setTimeout(() => o.stop(), 350); navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch { } }
 
-// sign in to an existing account: phone + code, no re-registration (a captain must never be sent back to the signup form)
+// sign in to an existing account. Passcode (phone + password) is the default; the demo code stays as a fallback.
 function showSignup() { const s = $('#signin'), b = $('#signupBox'); if (s) s.hidden = true; if (b) { b.hidden = false; const n = $('#name'); if (n) n.focus(); } }
-function showSignin() { const s = $('#signin'), b = $('#signupBox'); if (s) s.hidden = false; if (b) b.hidden = true; }
+function showCodeLogin() { const c = $('#coderow'), p = $('#passrow'); if (c) c.hidden = false; if (p) p.hidden = true; }
+function forgotPass() { alert('لو نسيت الباسورد، اطلب من الإدارة رابط جديد يخليك تحط باسورد تاني. الدعم على فيسبوك: Rydo.Official'); }
+async function loginWithPass() {
+  const phone = $('#lphone').value.trim(), pass = $('#lpass').value;
+  if (!/^01\d{9}$/.test(phone)) return alert('اكتب رقم موبايل صحيح (01xxxxxxxxx)');
+  if (!pass) return alert('اكتب الباسورد');
+  let r, j;
+  try { r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, pass, role: ROLE }) }); j = await r.json().catch(() => ({})); }
+  catch { return alert('مفيش اتصال بالسيرفر، حاول تاني'); }
+  if (r.status === 409) { showCodeLogin(); return alert(j.error || 'اختار باسورد الأول بالكود'); }
+  if (r.status === 404) { if ($('#phone')) $('#phone').value = phone; return showSignup(); }
+  if (!r.ok) return alert(j.error || 'الباسورد غلط');
+  localStorage.setItem(TK, j.token); location.reload();
+}
 async function sendOtpLogin() {
   const phone = ($('#lphone') || {}).value ? $('#lphone').value.trim() : '';
   if (!/^01\d{9}$/.test(phone)) return alert('اكتب رقم موبايل صحيح (01xxxxxxxxx)');
@@ -78,5 +91,19 @@ async function loginExisting() {
   catch { return alert('مفيش اتصال بالسيرفر، حاول تاني'); }
   if (r.status === 404) { if ($('#phone')) $('#phone').value = phone; return showSignup(); }
   if (!r.ok) return alert(j.error || 'حصلت مشكلة');
-  localStorage.setItem(TK, j.token); location.reload();
+  localStorage.setItem(TK, j.token);
+  if (!j.hasPass) localStorage.setItem('rydo_needpass_' + ROLE, '1');
+  location.reload();
 }
+async function saveMyPass() {
+  const a = $('#np1').value.trim(), b = $('#np2').value.trim(), m = $('#npm');
+  if (a.length < 6) return m.textContent = 'الباسورد لازم ٦ حروف على الأقل';
+  if (a !== b) return m.textContent = 'الباسوردين مش زي بعض';
+  let r, j;
+  try { r = await fetch('/api/pass/set-self', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + TOKEN }, body: JSON.stringify({ pass: a }) }); j = await r.json().catch(() => ({})); }
+  catch { return m.textContent = 'مفيش اتصال بالسيرفر'; }
+  if (!r.ok) return m.textContent = j.error || 'حصلت مشكلة';
+  localStorage.removeItem('rydo_needpass_' + ROLE); location.reload();
+}
+function needPass() { return !!localStorage.getItem('rydo_needpass_' + ROLE); }
+function showSetPass() { $('#login').hidden = false; const s = $('#signin'), b = $('#signupBox'), sp = $('#setpass'); if (s) s.hidden = true; if (b) b.hidden = true; if (sp) sp.hidden = false; }

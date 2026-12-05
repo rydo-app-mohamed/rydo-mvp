@@ -3,12 +3,20 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <header><span>رايدو</span><span id="who"></span></header>
-<div id="login" hidden><main><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش محتاج تسجل من الأول.</p>
+<div id="login" hidden><main><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p>
 <label>رقم الموبايل</label><input id="lphone" placeholder="01012345678" inputmode="numeric">
-<div class="chips"><input id="lotp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtpLogin()">أرسل كود التأكيد</button></div>
+<div id="passrow"><label>الباسورد</label><input id="lpass" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="الباسورد بتاعك">
+<button onclick="loginWithPass()">دخول</button>
+<button class="light" onclick="forgotPass()">نسيت الباسورد؟</button>
+<button class="light" onclick="showCodeLogin()">دخل بكود التأكيد بدل الباسورد</button></div>
+<div id="coderow" hidden><div class="chips"><input id="lotp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtpLogin()">أرسل كود التأكيد</button></div>
 <div id="lhint" class="demo" hidden></div>
-<button onclick="loginExisting()">دخول</button>
+<button onclick="loginExisting()">دخول بالكود</button></div>
 <button class="light" onclick="showSignup()">لسه جديد؟ سجّل كراكب</button></div>
+<div id="setpass" class="card" hidden><b>اختار باسورد ليك</b><p class="hint">بعد كده هتدخل برقم موبايلك والباسورد ده، من غير كود ولا رسالة.</p>
+<label>الباسورد الجديد</label><input id="np1" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل">
+<label>اكتبه تاني</label><input id="np2" type="password" autocomplete="new-password" placeholder="نفس الباسورد">
+<button onclick="saveMyPass()">احفظ الباسورد</button><div id="npm" class="hint"></div></div>
 <div id="signupBox" hidden><h1>سجّل كراكب</h1><p class="sub">دخول سريع برقم الموبايل، خطوة واحدة وتبقى جاهز تطلب.</p>
 <div class="card"><label>الاسم</label><input id="name" placeholder="مثال: أحمد محمد"><label>رقم الموبايل</label><input id="phone" placeholder="01012345678" inputmode="numeric">
 <div class="chips"><input id="otp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtp()">أرسل كود التأكيد</button></div>
@@ -21,7 +29,7 @@ let qv = '', qres = [], qt = null, map, pin = {}, step = 'from', mk = {}, cur = 
 document.body.classList.add('has-tabs');
 async function init() {
   if (!TOKEN) return $('#login').hidden = false;
-  try { me = await api('/api/me'); if (me.role !== 'rider') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
+  try { me = await api('/api/me'); if (needPass()) return showSetPass(); if (me.role !== 'rider') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
   $('#app').hidden = false; map = mkMap('map');
   navigator.geolocation && navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 15));
   map.on('click', e => { if (cur) return; setPin(step, e.latlng.lat, e.latlng.lng); if (step === 'from') step = 'to'; render(); });

@@ -3,12 +3,20 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <body class="dark"><header><span>رايدو - كابتن</span><span id="who"></span></header>
-<div id="login" hidden><main style="min-height:100vh"><div id="signin" class="card"><b>عندك حساب كابتن؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p>
+<div id="login" hidden><main style="min-height:100vh"><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p>
 <label>رقم الموبايل</label><input id="lphone" placeholder="01012345678" inputmode="numeric">
-<div class="chips"><input id="lotp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtpLogin()">أرسل كود التأكيد</button></div>
+<div id="passrow"><label>الباسورد</label><input id="lpass" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="الباسورد بتاعك">
+<button onclick="loginWithPass()">دخول</button>
+<button class="light" onclick="forgotPass()">نسيت الباسورد؟</button>
+<button class="light" onclick="showCodeLogin()">دخل بكود التأكيد بدل الباسورد</button></div>
+<div id="coderow" hidden><div class="chips"><input id="lotp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtpLogin()">أرسل كود التأكيد</button></div>
 <div id="lhint" class="demo" hidden></div>
-<button onclick="loginExisting()">دخول</button>
+<button onclick="loginExisting()">دخول بالكود</button></div>
 <button class="light" onclick="showSignup()">لسه جديد؟ سجّل ككابتن</button></div>
+<div id="setpass" class="card" hidden><b>اختار باسورد ليك</b><p class="hint">بعد كده هتدخل برقم موبايلك والباسورد ده، من غير كود ولا رسالة.</p>
+<label>الباسورد الجديد</label><input id="np1" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل">
+<label>اكتبه تاني</label><input id="np2" type="password" autocomplete="new-password" placeholder="نفس الباسورد">
+<button onclick="saveMyPass()">احفظ الباسورد</button><div id="npm" class="hint"></div></div>
 <div id="signupBox" hidden><h1>سجّل ككابتن</h1><p class="sub">اكتب بياناتك وبيانات العربية، وهنراجع طلبك خلال ٢٤ ساعة.</p>
 <div class="card"><label>الاسم</label><input id="name" placeholder="مثال: أحمد محمد"><label>رقم الموبايل</label><input id="phone" placeholder="01012345678" inputmode="numeric">
 <div class="chips"><input id="otp" placeholder="كود التأكيد ٤ أرقام" inputmode="numeric" style="flex:1"><button class="light" style="flex:1;margin:6px 0 0" onclick="sendOtp()">أرسل كود التأكيد</button></div>
@@ -47,7 +55,7 @@ async function submitCaptain() {
 }
 async function init() {
   if (!TOKEN) { $('#login').hidden = false; drawColors(); $('#plate').oninput = sv; return; }
-  try { me = await api('/api/me'); if (me.role !== 'driver') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; $('#login').hidden = false; drawColors(); return; }
+  try { me = await api('/api/me'); if (needPass()) return showSetPass(); if (me.role !== 'driver') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; $('#login').hidden = false; drawColors(); return; }
   $('#app').hidden = false; map = mkMap('map');
   if (navigator.geolocation) navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lng: p.coords.longitude }; if (me.online) api('/api/driver/location', 'POST', pos).catch(() => {});
     if (myMk) myMk.setLatLng([pos.lat, pos.lng]); else { myMk = L.circleMarker([pos.lat, pos.lng], { radius: 9 }).addTo(map); map.setView([pos.lat, pos.lng], 14); } }, () => {}, { enableHighAccuracy: true });
