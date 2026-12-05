@@ -59,3 +59,24 @@ async function sendMsg(id) { const t = prompt('اكتب رسالتك'); if (!t) 
 const REASONS = ['غيرت رأيي', 'الانتظار طويل', 'طلبت بالغلط', 'سبب تاني'];
 function askReason() { return new Promise(res => { const d = document.createElement('div'); d.className = 'sheet'; d.innerHTML = '<div class="sbox"><b>سبب الإلغاء؟</b>' + REASONS.map((x, k) => '<button class="light" data-k="' + k + '">' + x + '</button>').join('') + '<button class="sec" data-k="-1">رجوع</button></div>'; d.onclick = e => { const b = e.target.closest('button'); if (!b && e.target !== d) return; document.body.removeChild(d); res(b && +b.dataset.k >= 0 ? REASONS[+b.dataset.k] : null); }; document.body.appendChild(d); }); }
 function beep() { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(); o.connect(a.destination); o.frequency.value = 880; o.start(); setTimeout(() => o.stop(), 350); navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch { } }
+
+// sign in to an existing account: phone + code, no re-registration (a captain must never be sent back to the signup form)
+function showSignup() { const s = $('#signin'), b = $('#signupBox'); if (s) s.hidden = true; if (b) { b.hidden = false; const n = $('#name'); if (n) n.focus(); } }
+function showSignin() { const s = $('#signin'), b = $('#signupBox'); if (s) s.hidden = false; if (b) b.hidden = true; }
+async function sendOtpLogin() {
+  const phone = ($('#lphone') || {}).value ? $('#lphone').value.trim() : '';
+  if (!/^01\d{9}$/.test(phone)) return alert('اكتب رقم موبايل صحيح (01xxxxxxxxx)');
+  try { const r = await fetch('/api/otp/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) }); const j = await r.json().catch(() => ({})); if (!r.ok) return alert(j.error || 'حصلت مشكلة');
+    if ($('#lotp')) $('#lotp').value = j.demo_code || ''; if ($('#lhint')) { $('#lhint').hidden = false; $('#lhint').textContent = 'نسخة تجريبية: مفيش SMS حقيقي. الكود هو ' + (j.demo_code || ''); } } catch { alert('مفيش اتصال بالسيرفر'); }
+}
+async function loginExisting() {
+  const phone = $('#lphone').value.trim(), otp = $('#lotp').value.trim();
+  if (!/^01\d{9}$/.test(phone)) return alert('اكتب رقم موبايل صحيح (01xxxxxxxxx)');
+  if (!otp) return alert('اضغط "أرسل كود التأكيد" واكتب الكود');
+  let r, j;
+  try { r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, otp, role: ROLE }) }); j = await r.json().catch(() => ({})); }
+  catch { return alert('مفيش اتصال بالسيرفر، حاول تاني'); }
+  if (r.status === 404) { if ($('#phone')) $('#phone').value = phone; return showSignup(); }
+  if (!r.ok) return alert(j.error || 'حصلت مشكلة');
+  localStorage.setItem(TK, j.token); location.reload();
+}

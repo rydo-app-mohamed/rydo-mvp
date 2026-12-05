@@ -135,6 +135,16 @@ const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 
 const routes = {
   'POST /api/otp/send': async (req, res) => { if (limited(req, 'otp', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' }); const b = await body(req); if (!/^01\d{9}$/.test(b.phone || '')) return send(res, 400, { error: 'رقم الموبايل غير صحيح' }); send(res, 200, { sent: true, demo: true, demo_code: OTP_CODE }); },
+  'POST /api/login': async (req, res) => { // sign in to an existing account: phone + code, no re-registration
+    if (limited(req, 'login', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
+    const b = await body(req); const phone = String(b.phone || '').trim(), otp = String(b.otp || '').trim();
+    if (!/^01\d{9}$/.test(phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
+    if (otp !== OTP_CODE) return send(res, 400, { error: 'كود التأكيد غلط' });
+    const role = ['rider', 'driver'].includes(b.role) ? b.role : 'rider';
+    const u = Object.values(db.users).find(x => x.phone === phone && x.role === role);
+    if (!u) return send(res, 404, { error: 'مفيش حساب بالرقم ده، سجّل الأول' });
+    return send(res, 200, { token: u.token, user: pub(u) });
+  },
   'POST /api/register': async (req, res) => {
     if (limited(req, 'reg', 20, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
     const b = await body(req);
@@ -321,6 +331,14 @@ async function action(req, res, url) {
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
     return send(res, 200, { ...(db.docs[m[1]] || {}), photo: (db.users[m[1]] && db.users[m[1]].photo) || '', carPhoto: (db.users[m[1]] && db.users[m[1]].carPhoto) || '' });
   }
+  if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/link$/)) && req.method === 'POST') {
+    if (!keyOk(req)) return send(res, 401, {});
+    const d = db.users[m[1]]; if (!d || d.role !== 'driver') return send(res, 404, {});
+    const t = id() + id(); db.loginLinks = db.loginLinks || {};
+    db.loginLinks[sha(t)] = { uid: d.id, kind: 'driver', exp: Date.now() + 30 * 60000 }; save();
+    const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
+    return send(res, 200, { url: proto + '://' + req.headers.host + '/driver-login?t=' + t, expiresMin: 30 });
+  }
   if ((m = url.match(/^\/api\/admin\/drivers\/(\w+)\/(approve|block|reject)$/)) && req.method === 'POST') {
     if (!keyOk(req)) return send(res, 401, {});
     const d = db.users[m[1]]; if (!d) return send(res, 404, {}); d.approved = m[2] === 'approve'; d.rejected = m[2] === 'reject'; if (!d.approved) d.online = false; save(); return send(res, 200, pub(d));
@@ -328,9 +346,31 @@ async function action(req, res, url) {
   return false;
 }
 
+// one-time captain login link: GET only shows a button (a WhatsApp preview must not burn it), the POST behind it signs the captain in
+async function driverLoginPage(req, res) {
+  const t = new URL(req.url, 'http://x').searchParams.get('t') || '';
+  const rec = t && db.loginLinks && db.loginLinks[sha(t)];
+  const live = !!(rec && rec.exp > Date.now() && rec.kind === 'driver' && db.users[rec.uid]);
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  const head = '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - دخول</title><link rel="icon" href="/favicon.png"><meta name="theme-color" content="#2b2f33"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/shared.css?v=9"><header><span>رايدو</span></header><main style="max-width:460px;margin:0 auto;text-align:center">';
+  if (!live) return res.end(head + '<h1>الرابط انتهى</h1><p class="sub">الرابط ده اتستخدم قبل كده أو خلص وقته. اطلب من الإدارة رابط جديد.</p></main></body></html>');
+  res.end(head + '<h1>دخول حساب الكابتن</h1><p class="sub">دوس دخول وهتفتح على حسابك على طول. الرابط ده بيتستخدم مرة واحدة.</p><button id="b" onclick="go()">دخول</button><p id="m" class="hint"></p><script>const T=' + JSON.stringify(t) + ';async function go(){const b=document.getElementById("b");b.disabled=true;const r=await fetch("/driver-login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({t:T})});if(r.ok){const j=await r.json();try{localStorage.setItem("rydo_token_driver",j.token);}catch(e){}return location.replace("/driver.html");}const j=await r.json().catch(()=>({}));document.getElementById("m").textContent=j.error||"الرابط انتهى أو اتستخدم قبل كده";b.disabled=false;}<\/script></main></body></html>');
+}
+
 const app = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   try {
+    if (url === '/driver-login') {
+      if (req.method === 'POST') {
+        const b = await body(req); const tt = String(b.t || '');
+        const rec = tt && db.loginLinks && db.loginLinks[sha(tt)];
+        if (!rec || !(rec.exp > Date.now()) || rec.kind !== 'driver') return send(res, 410, { error: 'الرابط انتهى أو اتستخدم قبل كده' });
+        const u = db.users[rec.uid]; if (!u || u.role !== 'driver') { delete db.loginLinks[sha(tt)]; save(); return send(res, 404, { error: 'الحساب مش موجود' }); }
+        delete db.loginLinks[sha(tt)]; save();
+        return send(res, 200, { ok: true, token: u.token, name: u.name });
+      }
+      return driverLoginPage(req, res);
+    }
     if (url === '/admin-login') {
       if (req.method === 'POST') {
         const b = await body(req); const tt = String(b.t || '');
