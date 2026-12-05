@@ -137,5 +137,28 @@ ok((await fetch(A+'/admin-pass.html')).status===200,'passcode page is served');}
  const b6=await f('/api/rides','POST',{from,to,vehicleType:'car'},lt);await f(`/api/rides/${b6.j.id}/accept`,'POST',null,dt);await f(`/api/rides/${b6.j.id}/arrived`,'POST',null,dt);await f(`/api/rides/${b6.j.id}/start`,'POST',null,dt);const c6=await f(`/api/rides/${b6.j.id}/complete`,'POST',null,dt);
  ok(c6.j.commission>0&&c6.j.freeRide===false,'the 6th completed ride carries the 15% commission ('+c6.j.commission+')');
 }
+{// trial credit stops counting toward the 20 EGP gate once the 5 free rides are used
+ const gr=await f('/api/register','POST',{name:'بوابة',phone:'01000000097',role:'rider',otp:'1234'});const gt=gr.j.token;
+ const gd=await f('/api/register','POST',{name:'كابتن بوابة',phone:'01000000004',role:'driver',otp:'1234',car:'هوندا',plate:'77',color:'أسود',vehicleType:'moto',docs,photo:img,carPhoto:img});
+ const gid=gd.j.user.id,gtok=gd.j.token;
+ await f('/api/admin/drivers/'+gid+'/approve','POST',null,null,AK);
+ await f('/api/driver/online','POST',{online:true},gtok);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},gtok);
+ let firstAcc=null;
+ for(let i=0;i<5;i++){const b=await f('/api/rides','POST',{from,to,vehicleType:'moto'},gt);const acc=await f('/api/rides/'+b.j.id+'/accept','POST',null,gtok);if(i===0)firstAcc=acc;await f('/api/rides/'+b.j.id+'/arrived','POST',null,gtok);await f('/api/rides/'+b.j.id+'/start','POST',null,gtok);await f('/api/rides/'+b.j.id+'/complete','POST',null,gtok);}
+ ok(firstAcc&&firstAcc.s===200,'trial credit satisfies the gate while free rides remain');
+ const s1=await f('/api/driver/summary','GET',null,gtok);
+ ok(s1.j.freeRidesLeft===0&&s1.j.wallet===100&&s1.j.paid===0,'after 5 free rides: wallet 100 all trial, paid 0 (got paid '+s1.j.paid+')');
+ ok(s1.j.gateOk===false&&/خلصت رحلاتك المجانية/.test(s1.j.gateMsg||''),'summary tells him the free rides are done and to top up');
+ const b6=await f('/api/rides','POST',{from,to,vehicleType:'moto'},gt);
+ const a6=await f('/api/rides/'+b6.j.id+'/accept','POST',null,gtok);
+ ok(a6.s===403&&/خلصت رحلاتك المجانية/.test(a6.j.error||''),'accept is refused once free rides are used and paid balance is under 20');
+ await f('/api/rides/'+b6.j.id+'/cancel','POST',null,gt);
+ await f('/api/admin/drivers/'+gid+'/credit','POST',{amount:100},null,AK);
+ const s2=await f('/api/driver/summary','GET',null,gtok);
+ ok(s2.j.paid===100&&s2.j.gateOk===true,'a real top-up puts paid money in and opens the gate');
+ const b7=await f('/api/rides','POST',{from,to,vehicleType:'moto'},gt);
+ ok((await f('/api/rides/'+b7.j.id+'/accept','POST',null,gtok)).s===200,'captain can accept again after topping up');
+ await f('/api/rides/'+b7.j.id+'/cancel','POST',null,gt);
+}
 for(const p of['/','rider.html','driver.html','admin.html','common.js'])ok((await fetch(A+'/'+p.replace(/^\//,''))).status===200,'static '+p);
 }catch(e){console.log('ERR',e);process.exitCode=1}s.kill();require('fs').rmSync(__dirname+'/data.json',{force:true})},800);

@@ -99,6 +99,13 @@ const completedCount = u => Object.values(db.rides).filter(r => r.riderId === u.
 const loyaltyReady = u => { if (!u || u.role !== 'rider') return false; const n = completedCount(u); return n > 0 && n % 5 === 0 && Math.floor(n / 5) > (u.loyaltyRedeemed || 0); }; // money a person sees is a whole or a half pound
 const TRIAL_CREDIT = 100, TRIAL_FREE_RIDES = 5; // captain trial: 100 EGP credit and 5 commission-free rides
 const COMMISSION = 0.15, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
+// The 20 EGP gate: while the captain still has commission-free rides left, his trial credit counts.
+// Once the 5th free ride is done, only real topped-up money counts toward the gate.
+const paidBalance = u => r05((u.wallet || 0) - (u.trialCredit || 0));
+const gateOk = u => (u.freeRides || 0) > 0 ? (u.wallet || 0) >= MIN_WALLET : paidBalance(u) >= MIN_WALLET;
+const GATE_MSG = 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات';
+const GATE_MSG_TRIAL_DONE = 'خلصت رحلاتك المجانية، اشحن محفظتك علشان تستقبل طلبات';
+const gateMsg = u => (u.freeRides || 0) > 0 ? GATE_MSG : GATE_MSG_TRIAL_DONE;
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const OTP_TTL = 10 * 60000; // the code is valid for 10 minutes from the moment it is requested
 const otpStore = new Map(); // phone -> expiry; in memory only, the code is short-lived
@@ -235,7 +242,7 @@ const routes = {
   'GET /api/rides/open': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
     if (!u.approved) return send(res, 403, { error: 'حسابك مستني موافقة الإدارة' });
-    if ((u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات' });
+    if (!gateOk(u)) return send(res, 403, { error: gateMsg(u) });
     const url = new URL(req.url, 'http://x'); const near = u.loc;
     const list = Object.values(db.rides).filter(r => r.status === 'requested' && r.vehicleType === u.vehicleType && (r.schedAt ? (Date.now() >= r.schedAt - 30 * 60000 && Date.now() < r.schedAt + 15 * 60000) : Date.now() - r.created < 10 * 60000))
       .map(r => ({ ...r, away: near ? +km(near, r.from).toFixed(1) : null })).sort((a, b) => (a.away ?? 0) - (b.away ?? 0));
@@ -247,7 +254,7 @@ const routes = {
   'GET /api/driver/summary': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {});
     const t0 = day0(), mine = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'completed' && (x.done || 0) >= t0);
-    send(res, 200, { trialCredit: r05(u.trialCredit || 0), freeRidesLeft: u.freeRides || 0, topupPending: db.complaints.some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')), wallet: r05(u.wallet), minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP, toppedUp: (u.tx || []).some(x => x.amount > 0), todayTrips: mine.length, todayGross: r05(mine.reduce((s, x) => s + x.fare, 0)), todayNet: r05(mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0)), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
+    send(res, 200, { trialCredit: r05(u.trialCredit || 0), freeRidesLeft: u.freeRides || 0, topupPending: db.complaints.some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')), wallet: r05(u.wallet), paid: paidBalance(u), gateOk: gateOk(u), gateMsg: gateOk(u) ? '' : gateMsg(u), minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP, toppedUp: (u.tx || []).some(x => x.amount > 0), todayTrips: mine.length, todayGross: r05(mine.reduce((s, x) => s + x.fare, 0)), todayNet: r05(mine.reduce((s, x) => s + x.fare - (x.commission || 0), 0)), rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0, tx: (u.tx || []).slice(-20).reverse() });
   },
   'GET /api/notices': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, db.notices.filter(n => (n.to === 'all' || n.to === u.role) && Date.now() - n.t < 86400e3).slice(-3).reverse()); },
   'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); if (String(b.text).startsWith('طلب شحن محفظة') && db.complaints.some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة'))) return send(res, 409, { error: 'طلب الشحن متبعت بالفعل ومستني رد الإدارة' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, phone: u.phone, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
@@ -327,7 +334,7 @@ async function action(req, res, url) {
       r.cancelledBy = u.id === r.riderId ? 'rider' : 'driver'; r.cancelAt = Date.now(); r.status = 'cancelled'; if (u.id === r.driverId) { r.driverId = r.driverId; const dc = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'cancelled' && x.cancelledBy === 'driver' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (dc > 5) { u.pausedUntil = Date.now() + 36e5; u.online = false; } } }
     else {
       if (u.role !== 'driver' || !u.approved) return send(res, 403, { error: 'غير مسموح' });
-      if (a === 'accept') { if (paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); if ((u.wallet || 0) < MIN_WALLET) return send(res, 403, { error: 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات' }); r.status = 'accepted'; r.driverId = u.id; }
+      if (a === 'accept') { if (paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); if (!gateOk(u)) return send(res, 403, { error: gateMsg(u) }); r.status = 'accepted'; r.driverId = u.id; }
       else if (r.driverId !== u.id) return send(res, 403, {});
       else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
       else if (a === 'start' && r.status === 'arrived') r.status = 'started';
