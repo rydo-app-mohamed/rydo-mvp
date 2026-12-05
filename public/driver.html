@@ -61,7 +61,7 @@ async function init() {
     if (myMk) myMk.setLatLng([pos.lat, pos.lng]); else { myMk = L.circleMarker([pos.lat, pos.lng], { radius: 9 }).addTo(map); map.setView([pos.lat, pos.lng], 14); } }, () => {}, { enableHighAccuracy: true });
   document.body.classList.add('has-tabs'); poll(); setInterval(poll, 3000); notices(); setInterval(notices, 30000);
 }
-fetch('/api/config').then(r=>r.json()).then(j=>{MINW = j.minWallet || 20; MINFIRST = j.minFirstTopup || 100; if(j.testMode)document.getElementById('testbar').innerHTML='<div class="testbar">نسخة تجربة: الكباتن بيتوافق عليهم تلقائي</div>'});
+fetch('/api/config').then(r=>r.json()).then(j=>{MINW = j.minWallet || 20; MINFIRST = j.minFirstTopup || 100;}); // auto-approval stays, but nothing tells the captain he is in a test build
 async function notices() { try { const n = await api('/api/notices'); $('#notices').innerHTML = n.map(x => `<div class="notice" style="margin:8px 14px">📢 ${x.text}</div>`).join(''); } catch { } }
 function setTab(t) { tab = t; poll(); }
 async function poll() {

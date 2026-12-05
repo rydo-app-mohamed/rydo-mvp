@@ -52,7 +52,12 @@ async function render() {
   if (tab === 'me') return p.innerHTML = `<h2>حسابي</h2><div class="card"><b>باسورد الحساب</b><p class="hint">تدخل برقم موبايلك والباسورد، من غير كود ولا رسالة.</p><button onclick="openSetPass()">${me.hasPass ? 'غيّر الباسورد' : 'اعمل باسورد'}</button></div><p class="hint"><a href="terms.html">الشروط والأحكام</a> | <a href="privacy.html">سياسة الخصوصية</a> | دعم: فيسبوك Rydo.Official</p><div class="card"><div class="kv"><span>الاسم</span><b>${me.name}</b></div><div class="kv"><span>الموبايل</span><b>${me.phone}</b></div></div><div class="card"><b>شكوى أو ملاحظة</b><textarea id="cm" rows="3" placeholder="اكتب هنا"></textarea><button onclick="complain()">ابعت</button></div><button class="sec" onclick="logout()">تسجيل خروج</button>`;
   // home
   if (cur) {
-    let h = `<div class="card"><b>${ST[cur.status]}</b>${cur.schedAt && cur.status === 'requested' ? ` <span class="badge">ميعاد ${new Date(cur.schedAt).toLocaleString('ar-EG', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}</span>` : ''} <span class="badge">${VTN[cur.vehicleType] || ''}</span><br>المسافة ${cur.km} كم - الأجرة ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})`;
+    const schedSoon = !!(cur.schedAt && cur.status === 'requested' && Date.now() < cur.schedAt - 30 * 60000);
+    const deadline = cur.schedAt ? Math.max(cur.schedAt + 15 * 60000, cur.created + 10 * 60000) : cur.created + 10 * 60000;
+    const leftMin = Math.max(0, Math.ceil((deadline - Date.now()) / 60000));
+    const head = cur.status !== 'requested' ? ST[cur.status] : (schedSoon ? 'رحلتك مجدولة' : 'بندور على كابتن قريب منك');
+    let h = `<div class="card"><b>${head}</b>${cur.schedAt && cur.status === 'requested' ? ` <span class="badge">ميعاد ${new Date(cur.schedAt).toLocaleString('ar-EG', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}</span>` : ''} <span class="badge">${VTN[cur.vehicleType] || ''}</span><br>المسافة ${cur.km} كم - الأجرة ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})`;
+    if (cur.status === 'requested') h += schedSoon ? `<div class="hint">هتظهر للكباتن قبل الميعاد بنص ساعة. مش محتاج تعمل حاجة.</div>` : `<div class="hint">لو مفيش كابتن قبل ${leftMin} دقيقة هنلغي الطلب لوحده، ومش هيتحسب عليك حاجة.</div>`;
     if (cur.discount) h += `<br>خصم ولاء ١٠٪: ${cur.discount} جنيه`;
     if (cur.sos) h += ' <span class="badge" style="background:#a8392d;color:#fff">تم إبلاغ الإدارة عن الطوارئ</span>';
     if (cur.etaMin) h += `<br><b>${cur.status === 'started' ? 'الوصول للوجهة' : 'الكابتن هيوصلك'} تقريباً بعد ${cur.etaMin} دقيقة</b> (${cur.awayKm} كم)`;
@@ -67,7 +72,7 @@ async function render() {
   if (drvMk) { map.removeLayer(drvMk); drvMk = null; }
   let msg = '';
   if (last && last.status === 'completed' && ratedId !== last.id && !last.rating) msg = `<div class="card"><b>الرحلة خلصت. قيّم الكابتن</b><div class="stars">${[1, 2, 3, 4, 5].map(i => `<span class="${i <= stars ? 'on' : ''}" onclick="stars=${i};render()">★</span>`).join('')}</div><button onclick="rate()">ابعت التقييم</button></div>`;
-  else if (last && last.status === 'cancelled') msg = '<div class="card"><b>الرحلة اتلغت</b>' + (last.cancelledBy === 'driver' ? '<br>الكابتن لغى الرحلة' : last.cancelledBy === 'system' ? '<br>مفيش كابتن متاح دلوقتي، جرّب تطلب تاني' : '') + (last.cancelReason ? '<br><span class="hint">' + last.cancelReason + '</span>' : '') + '</div>';
+  else if (last && last.status === 'cancelled') msg = '<div class="card"><b>الرحلة اتلغت</b>' + (last.cancelledBy === 'driver' ? '<br>الكابتن لغى الرحلة' : last.cancelledBy === 'system' ? '<br>مفيش كباتن متاحين دلوقتي، جرب تاني بعد شوية' : '') + (last.cancelReason ? '<br><span class="hint">' + last.cancelReason + '</span>' : '') + '</div>';
   else if (last && last.status === 'completed') msg = '<div class="card">شكراً ليك!</div>';
   const pl = PL(); const placeBtns = (pl.home || pl.work) ? `<div class="card"><b>أماكنك</b><div class="chips">${pl.home ? `<div class="chip" onclick="usePlace('home')">البيت</div>` : ''}${pl.work ? `<div class="chip" onclick="usePlace('work')">الشغل</div>` : ''}</div></div>` : '';
   if (!pin.from) return p.innerHTML = msg + homeHtml();
@@ -112,10 +117,9 @@ function rq() { render(); const i = document.getElementById('q'); if (i) { i.foc
 function pickRes(i) { const x = qres[i]; ensureFrom(); setPin('to', x.lat, x.lng); pin.toText = x.name; qres = []; qv = ''; fitTo([[pin.from.lat, pin.from.lng], [x.lat, x.lng]]); render(); }
 function homeHtml() {
   const rc = recents();
-  const IMG = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG/960px-Tunis_village_-Fayoum_by_Hatem_Moushir_10.JPG';
   return `<div class="ttl"><h1>رايح فين؟</h1><div class="hint">الفيوم، مصر</div></div>
   <input id="q" class="searchin" placeholder="🔍 دوّر على وجهتك في الفيوم" value="${qv.replace(/"/g, '')}" oninput="sq(this.value)" autocomplete="off">${qres.map((x, i) => `<div class="card kv" onclick="pickRes(${i})"><span>📍 ${x.name}<br><span class="hint">${x.full}</span></span></div>`).join('')}
-  <div class="photo" style="background-color:#2f6f52;background-image:linear-gradient(transparent 40%,rgba(0,0,0,.7)),url('${IMG}')" onclick="startPick()"><span class="pill">🗺️ خريطة الفيوم</span><button class="pill2" onclick="event.stopPropagation();startPick()">حدد الوجهة</button><div class="cap"><b>الفيوم</b><br><span>اختار مكان النزول</span></div></div>
+  <div class="photo" style="background-color:#24604a;background-image:radial-gradient(circle at 28% 18%,rgba(255,255,255,.18),transparent 58%),linear-gradient(135deg,#2f7d5f,#24604a 58%,#1b4a38)" onclick="startPick()"><div class="brandmark">رايدو</div><span class="pill">🗺️ خريطة الفيوم</span><button class="pill2" onclick="event.stopPropagation();startPick()">حدد الوجهة</button><div class="cap"><b>الفيوم</b><br><span>اختار مكان النزول</span></div></div>
   <h3>وجهات أخيرة</h3>${rc.length ? rc.map((x, i) => `<div class="card kv" onclick="useRecent(${i})"><span>📍 ${x.toText || 'وجهة سابقة'}<br><span class="hint">${x.km} كم</span></span><b style="color:#2f6f52">${x.fare} جنيه</b></div>`).join('') : '<div class="card hint">وجهاتك الأخيرة هتظهر هنا بعد أول رحلة.</div>'}`;
 }
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.href = '/index.html?out=1'; }

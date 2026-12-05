@@ -107,3 +107,10 @@ html{color-scheme:only light}
 body,body *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 body input,body textarea,body select,body [contenteditable="true"]{-webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
 img,a{-webkit-user-drag:none}
+.chatlist{display:flex;flex-direction:column;gap:6px;margin:8px 0;max-height:180px;overflow-y:auto}
+.bubble{background:#f1ece0;color:#2b2f33;border-radius:12px;padding:8px 10px;font-size:14px;max-width:85%;align-self:flex-start;word-break:break-word}
+.bubble.mine{background:#2f7d5f;color:#fff;align-self:flex-end}
+.chatrow{display:flex;gap:8px;align-items:center}
+.chatrow input{flex:1;margin-top:0}
+.chatrow button{width:auto;margin-top:0;padding:12px 18px}
+.brandmark{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:900;color:#fff;opacity:.16;letter-spacing:2px}
