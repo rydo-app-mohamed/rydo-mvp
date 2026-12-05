@@ -80,7 +80,7 @@ mock.listen(4999, async () => { try {
   const me = await f(4222, '/api/me', 'GET', null, r.j.token);
   ok(me.s === 200 && me.j.name === 'راكب', 'rider session survives restart');
   const sm = await f(4222, '/api/driver/summary', 'GET', null, d.j.token);
-  ok(Math.abs(sm.j.wallet - (200 - ride.j.fare * 0.10)) < 0.02, 'captain wallet survives restart (' + sm.j.wallet + ')');
+  ok(Math.abs(sm.j.wallet - (200 - ride.j.fare * 0.15)) < 0.02, 'captain wallet survives restart (' + sm.j.wallet + ')');
   ok(sm.j.todayTrips === 1 && sm.j.rating === 5, 'completed ride + rating survive restart');
   const ad = await f(4222, '/api/admin/data', 'GET', null, null, AK);
   ok(ad.j.dbmode === 'neon', 'boot 2 reports neon mode');

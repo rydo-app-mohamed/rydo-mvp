@@ -92,15 +92,15 @@ async function initDb() { // runs before listen: Neon, when configured, is the s
 }
 const id = () => crypto.randomBytes(6).toString('hex');
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
-const PRICE = { car: { base: 12, perKm: 4, min: 22, far: 2 }, moto: { base: 6, perKm: 2, min: 12, far: 1 } }; const FAR_KM = 50; // after the first 50 km the per-km rate drops to p.far; // EGP, from the owner's spec; real road distance is ~1.3x straight line
-const COMMISSION = 0.10, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
+const PRICE = { car: { perKm: 10 }, moto: { perKm: 7 } }; // flat per-km pricing from the owner (2026-12-05): car 10 EGP/km, moto 7 EGP/km, no base fare, no minimum, no long-trip taper; real road distance is ~1.3x straight line
+const COMMISSION = 0.15, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
 const VT = ['car', 'moto'];
 const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h)); };
-const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(p.min, Math.round(p.base + p.perKm * Math.min(d, FAR_KM) + p.far * Math.max(0, d - FAR_KM))); };
+const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.round(p.perKm * d); };
 const ROAD_FACTOR = 1.3, rcache = new Map();
 // Real driving distance from Mapbox Directions (free tier); falls back to straight line x ROAD_FACTOR if it fails.
 const roadKm = async (a, b) => {
@@ -243,7 +243,7 @@ async function action(req, res, url) {
       else if (r.driverId !== u.id) return send(res, 403, {});
       else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
       else if (a === 'start' && r.status === 'arrived') r.status = 'started';
-      else if (a === 'complete' && r.status === 'started') { r.status = 'completed'; r.done = Date.now(); r.commission = Math.round(r.fare * COMMISSION * 100) / 100; u.wallet = Math.round(((u.wallet || 0) - r.commission) * 100) / 100; (u.tx = u.tx || []).push({ t: Date.now(), amount: -r.commission, note: 'عمولة رايدو ١٠٪' }); }
+      else if (a === 'complete' && r.status === 'started') { r.status = 'completed'; r.done = Date.now(); r.commission = Math.round(r.fare * COMMISSION * 100) / 100; u.wallet = Math.round(((u.wallet || 0) - r.commission) * 100) / 100; (u.tx = u.tx || []).push({ t: Date.now(), amount: -r.commission, note: 'عمولة رايدو ١٥٪' }); }
       else return send(res, 409, { error: 'حالة غير صالحة' });
     }
     save(); return send(res, 200, withDriver(r));

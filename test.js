@@ -46,11 +46,11 @@ ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'NOPE'},r2t)).
 const cr=await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RYDO10',payment:'vodafone'},r2t);ok(cr.j.discount===10&&cr.j.fare===cr.j.fareBefore-10&&cr.j.payment==='vodafone','RYDO10 first ride -10, vodafone recorded');
 await f(`/api/rides/${cr.j.id}/cancel`,'POST',null,r2t);
 ok((await f('/api/rides','POST',{from,to,vehicleType:'car',coupon:'RYDO10'},r2t)).s===400,'coupon not reusable');
-const qe=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}});const fx=await f('/api/rides','POST',{from,to:{lat:29.39162,lng:30.49765},vehicleType:'car'},r2t);ok(fx.j.fare===qe.j.fares.car&&!fx.j.fixed,'Qarun priced by distance, no fixed fare');{const k=qe.j.km;const exp=Math.round(12+4*Math.min(k,50)+2*Math.max(0,k-50));ok(qe.j.fares.car===exp&&qe.j.fares.moto===Math.round(6+2*Math.min(k,50)+1*Math.max(0,k-50)),'long-distance rate: after 50 km car 2/km, moto 1/km ('+k+' km = '+qe.j.fares.car+')');}
+const qe=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}});const fx=await f('/api/rides','POST',{from,to:{lat:29.39162,lng:30.49765},vehicleType:'car'},r2t);ok(fx.j.fare===qe.j.fares.car&&!fx.j.fixed,'Qarun priced by distance, no fixed fare');{const k=qe.j.km;ok(qe.j.fares.car===Math.round(10*k)&&qe.j.fares.moto===Math.round(7*k),'flat per-km pricing: car 10/km, moto 7/km ('+k+' km = '+qe.j.fares.car+' / '+qe.j.fares.moto+')');}
 await f(`/api/rides/${fx.j.id}/cancel`,'POST',null,r2t);
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:5,comment:'ممتاز'},rt)).s===200,'rating');
 ok((await f('/api/rides/'+ride.j.id+'/rate','POST',{stars:4},rt)).s===409,'rating only once');
-const sm=await f('/api/driver/summary','GET',null,dt);ok(sm.j.todayTrips===1&&sm.j.rating===5&&Math.abs(sm.j.wallet-(200-ride.j.fare*0.10))<0.02,'captain summary: wallet minus 15% commission, rating');
+const sm=await f('/api/driver/summary','GET',null,dt);ok(sm.j.todayTrips===1&&sm.j.rating===5&&Math.abs(sm.j.wallet-(200-ride.j.fare*0.15))<0.02,'captain summary: wallet minus 15% commission, rating');
 const r3=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);await f(`/api/rides/${r3.j.id}/accept`,'POST',null,dt);
 ok((await f(`/api/rides/${r3.j.id}/sos`,'POST',null,rt)).s===200,'SOS');
 ok((await f('/api/admin/data','GET',null,null,AK)).j.sos.length===1,'admin sees SOS');
