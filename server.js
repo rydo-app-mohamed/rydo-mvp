@@ -5,7 +5,7 @@ const DB = path.join(__dirname, 'data.json');
 let db = { users: {}, rides: {}, docs: {}, complaints: [], coupons: { RYDO10: { discount: 10, active: true, firstOnly: true } }, notices: [] };
 try { db = JSON.parse(fs.readFileSync(DB, 'utf8')); } catch {}
 function normalizeDb() {
-  db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.adminLinks = db.adminLinks || {}; db.coupons = db.coupons || { RYDO10: { discount: 10, active: true, firstOnly: true } };
+  db.docs = db.docs || {}; db.complaints = db.complaints || []; db.notices = db.notices || []; db.adminLinks = db.adminLinks || {}; db.adminPass = db.adminPass || { set: false }; db.coupons = db.coupons || { RYDO10: { discount: 10, active: true, firstOnly: true } };
   if (db.coupons.RAYDO10 && !db.coupons.RYDO10) { db.coupons.RYDO10 = db.coupons.RAYDO10; delete db.coupons.RAYDO10; }
 }
 normalizeDb();
@@ -128,7 +128,9 @@ const ACK = 'rydo_adm';
 const cookiesOf = req => Object.fromEntries(String(req.headers.cookie || '').split(';').map(s => s.trim()).filter(Boolean).map(s => { const i = s.indexOf('='); return [s.slice(0, i), decodeURIComponent(s.slice(i + 1))]; }));
 const ackSig = exp => sha(exp + '|' + ADMIN_HASH);
 const ackOk = req => { const v = cookiesOf(req)[ACK]; if (!v) return false; const [exp, sig] = String(v).split('.'); if (!exp || !sig || !(Number(exp) > Date.now())) return false; return sig === ackSig(exp); };
-const keyOk = req => { let h = String(req.headers['x-admin-key'] || ''); try { h = decodeURIComponent(h); } catch { } return sha(h.trim()) === ADMIN_HASH || ackOk(req); }; // the key, or the 8h cookie a one-time login link sets
+const pbk = (pass, salt) => crypto.pbkdf2Sync(String(pass), salt, 60000, 32, 'sha256').toString('hex');
+const passOk = h => { const p = db.adminPass; if (!p || !p.set || !p.salt || !p.hash || !h || h.length < 6) return false; try { return crypto.timingSafeEqual(Buffer.from(pbk(h, p.salt), 'hex'), Buffer.from(p.hash, 'hex')); } catch (e) { return false; } };
+const keyOk = req => { let h = String(req.headers['x-admin-key'] || ''); try { h = decodeURIComponent(h); } catch { } h = h.trim(); return sha(h) === ADMIN_HASH || passOk(h) || ackOk(req); }; // the shared key, his own passcode, or the 8h cookie a login link sets
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const routes = {
@@ -230,9 +232,33 @@ const routes = {
     if (limited(req, 'alink', 10, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
     const now = Date.now(); db.adminLinks = db.adminLinks || {};
     for (const k of Object.keys(db.adminLinks)) if (!(db.adminLinks[k].exp > now)) delete db.adminLinks[k];
-    const t = crypto.randomBytes(24).toString('hex'); db.adminLinks[sha(t)] = { exp: now + 30 * 60000 }; save();
+    const t = crypto.randomBytes(24).toString('hex'); db.adminLinks[sha(t)] = { exp: now + 30 * 60000, kind: 'link' }; save();
     const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
     return send(res, 200, { url: proto + '://' + req.headers.host + '/admin-login?t=' + t, expiresMin: 30 });
+  },
+  'POST /api/admin/pass-link': async (req, res) => {
+    if (!keyOk(req)) return send(res, 401, {});
+    if (limited(req, 'plink', 10, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
+    const now = Date.now(); db.adminLinks = db.adminLinks || {};
+    for (const k of Object.keys(db.adminLinks)) if (!(db.adminLinks[k].exp > now)) delete db.adminLinks[k];
+    const t = crypto.randomBytes(24).toString('hex'); db.adminLinks[sha(t)] = { exp: now + 60 * 60000, kind: 'pass' }; save();
+    const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
+    return send(res, 200, { url: proto + '://' + req.headers.host + '/admin-pass.html?t=' + t, expiresMin: 60 });
+  },
+  'POST /api/admin/pass-set': async (req, res) => {
+    if (limited(req, 'pset', 15, 60000)) return send(res, 429, { error: 'محاولات كتير، استنى دقيقة' });
+    const b = await body(req); const t = String(b.t || ''); const pass = String(b.pass || '').trim();
+    const rec = t && db.adminLinks && db.adminLinks[sha(t)];
+    if (!rec || !(rec.exp > Date.now()) || rec.kind !== 'pass') return send(res, 403, { error: 'الرابط انتهى أو اتستخدم قبل كده' });
+    if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' });
+    if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    db.adminPass = { set: true, salt, hash: pbk(pass, salt), at: Date.now() };
+    delete db.adminLinks[sha(t)]; save();
+    const exp = Date.now() + 8 * 3600e3;
+    const secure = (req.headers['x-forwarded-proto'] || 'https').split(',')[0] === 'https' ? '; Secure' : '';
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': ACK + '=' + exp + '.' + ackSig(String(exp)) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800' + secure });
+    res.end(JSON.stringify({ ok: true }));
   },
   'POST /api/admin/logout': async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': ACK + '=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
@@ -307,7 +333,7 @@ const app = http.createServer(async (req, res) => {
     if (url === '/admin-login') {
       const t = new URL(req.url, 'http://x').searchParams.get('t') || '';
       const rec = t && db.adminLinks && db.adminLinks[sha(t)];
-      if (!rec || !(rec.exp > Date.now())) { res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><meta charset="utf-8"><title>رايدو</title><body style="font-family:sans-serif;direction:rtl;padding:30px;background:#2b2f33;color:#f6f0e1">الرابط ده انتهى أو اتستخدم قبل كده.<br><br><a style="color:#8fd6b4" href="/admin.html">لوحة الإدارة</a>'); }
+      if (!rec || !(rec.exp > Date.now()) || rec.kind === 'pass') { res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><meta charset="utf-8"><title>رايدو</title><body style="font-family:sans-serif;direction:rtl;padding:30px;background:#2b2f33;color:#f6f0e1">الرابط ده انتهى أو اتستخدم قبل كده.<br><br><a style="color:#8fd6b4" href="/admin.html">لوحة الإدارة</a>'); }
       delete db.adminLinks[sha(t)]; save();
       const exp = Date.now() + 8 * 3600e3;
       const secure = (req.headers['x-forwarded-proto'] || 'https').split(',')[0] === 'https' ? '; Secure' : '';

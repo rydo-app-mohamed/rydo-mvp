@@ -1,0 +1,36 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - باسورد الإدارة</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="theme-color" content="#2b2f33">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="shared.css?v=9">
+<style>main{max-width:460px;margin:0 auto}.ok{color:#7fbf9f}.err{color:#ff9a8a;font-weight:800;margin-top:8px}</style>
+<header><span>باسورد الإدارة</span></header><main>
+<h1 style="font-size:24px">اختار باسورد خاص بيك</h1>
+<p class="sub">بعد كده هتفتح لوحة الإدارة بالباسورد ده من أي موبايل، من غير ما تطلب لينك من حد.</p>
+<div id="form">
+  <label>الباسورد الجديد</label>
+  <input id="p1" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="٦ حروف على الأقل">
+  <label>اكتبه تاني</label>
+  <input id="p2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="نفس الباسورد">
+  <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="show" style="width:auto;margin:0" onchange="document.getElementById('p1').type=document.getElementById('p2').type=this.checked?'text':'password'"> وريني الباسورد</label>
+  <button onclick="save(this)">حفظ والدخول</button>
+  <p class="hint">عربي أو إنجليزي، أرقام وحروف. الباسورد بيتحفظ مشفّر، ومحدش يقدر يشوفه تاني ولا أنا.</p>
+  <div id="msg"></div>
+</div>
+<div id="bad" hidden class="card"><b>الرابط ده انتهى أو اتستخدم قبل كده.</b><p class="hint">اطلب رابط جديد، أو ادخل لوحة الإدارة بالمفتاح القديم.</p><a href="admin.html" class="hint">لوحة الإدارة</a></div>
+</main>
+<script>
+const T = new URLSearchParams(location.search).get('t') || '';
+if (!T) { document.getElementById('form').hidden = true; document.getElementById('bad').hidden = false; }
+const M = document.getElementById('msg');
+function say(t, bad) { M.className = bad ? 'err' : 'ok'; M.textContent = t; }
+async function save(btn) {
+  const a = document.getElementById('p1').value.trim(), b = document.getElementById('p2').value.trim();
+  if (a.length < 6) return say('الباسورد لازم ٦ حروف على الأقل', 1);
+  if (a !== b) return say('الباسوردين مش زي بعض', 1);
+  btn.disabled = true;
+  const r = await fetch('/api/admin/pass-set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: T, pass: a }) });
+  const j = await r.json().catch(() => ({}));
+  btn.disabled = false;
+  if (!r.ok) return say(j.error || 'حصل خطأ، جرّب تاني', 1);
+  say('تم. هتدخل لوحة الإدارة دلوقتي…');
+  location.replace('/admin.html');
+}
+</script></body></html>

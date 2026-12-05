@@ -102,5 +102,19 @@ ok((await fetch(A+'/api/admin/data',{headers:{Cookie:sc.split(';')[0]}})).status
 ok((await fetch(A+p1,{redirect:'manual'})).status===410,'login link works once only');
 ok((await fetch(A+'/api/admin/data',{headers:{Cookie:'rydo_adm=999.bad'}})).status===401,'forged admin cookie rejected');
 ok((await fetch(A+'/api/admin/data')).status===401,'no key and no cookie is still 401');}
+{const r0=await fetch(A+'/api/admin/pass-link',{method:'POST'});ok(r0.status===401,'passcode setup link needs admin auth');
+const r1=await fetch(A+'/api/admin/pass-link',{method:'POST',headers:AK});const j1=await r1.json();
+ok(r1.status===200&&/\/admin-pass\.html\?t=[0-9a-f]{48}$/.test(j1.url),'admin can mint a passcode setup link');
+const tok=j1.url.split('t=')[1];const P='رایدو2026';
+ok((await fetch(A+'/api/admin/pass-set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:tok,pass:'123'})})).status===400,'short passcode rejected');
+ok((await fetch(A+'/api/admin/pass-set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:'deadbeef',pass:'123456'})})).status===403,'bad setup token rejected');
+const rs=await fetch(A+'/api/admin/pass-set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:tok,pass:P})});
+ok(rs.status===200,'passcode set through the setup link');
+ok((await fetch(A+'/api/admin/data',{headers:{'x-admin-key':encodeURIComponent(P)}})).status===200,'his own passcode opens the admin data');
+ok((await fetch(A+'/api/admin/data',{headers:{'x-admin-key':encodeURIComponent('غلط123456')}})).status===401,'wrong passcode rejected');
+ok((await fetch(A+'/api/admin/data',{headers:AK})).status===200,'the shared key still works after a passcode is set');
+ok((await fetch(A+'/api/admin/data',{headers:{'x-admin-key':encodeURIComponent(P)}})).status===200,'passcode still works');
+ok((await fetch(A+'/api/admin/pass-set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:tok,pass:'another123'})})).status===403,'setup link works once only');
+ok((await fetch(A+'/admin-pass.html')).status===200,'passcode page is served');}
 for(const p of['/','rider.html','driver.html','admin.html','common.js'])ok((await fetch(A+'/'+p.replace(/^\//,''))).status===200,'static '+p);
 }catch(e){console.log('ERR',e);process.exitCode=1}s.kill();require('fs').rmSync(__dirname+'/data.json',{force:true})},800);
