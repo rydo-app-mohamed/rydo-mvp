@@ -108,7 +108,7 @@ function expireStaleRides() {
   const now = Date.now(); let changed = 0;
   for (const x of Object.values(db.rides || {})) {
     if (x.status !== 'requested' || x.driverId) continue;
-    const limit = x.schedAt ? Math.max(x.schedAt + 15 * 60000, x.created + 10 * 60000) : x.created + 10 * 60000;
+    const limit = x.expireAt || (x.schedAt ? Math.max(x.schedAt + 15 * 60000, x.created + 10 * 60000) : x.created + 10 * 60000);
     if (now <= limit) continue;
     x.status = 'cancelled'; x.cancelledBy = 'system'; (x.tl = x.tl || []).push({ s: 'cancelled', t: x.cancelAt, by: 'system' }); x.cancelReason = 'مفيش كابتن متاح'; x.cancelAt = now;
     const d = dispatchFor(x.id); if (d && d.outcome === 'requested') { d.outcome = 'expired'; d.outcomeAt = now; }
@@ -327,7 +327,9 @@ const routes = {
     r.tl = [{ s: 'requested', t: r.created }];
     db.rides[r.id] = r; dispatchRec(r); save();
     const counts = { car: onlineOfType('car'), moto: onlineOfType('moto') };
-    notifyRide(r, 'new'); armEscalation(r);
+    const reachedN = notifyRide(r, 'new') || 0; armEscalation(r);
+    // honest window: a request that reached a captain's phone gets 15 minutes; one that reached nobody gets 4
+    r.reached = reachedN; if (!schedAt) r.expireAt = Date.now() + (reachedN > 0 ? 15 * 60000 : 4 * 60000); save();
     send(res, 200, { ...r, online: counts, noCaptains: counts[vtype] === 0, otherType: vtype === 'car' ? 'moto' : 'car', otherOnline: counts[vtype === 'car' ? 'moto' : 'car'] });
   },
   'GET /api/rides/current': async (req, res) => {
@@ -454,7 +456,7 @@ const pauseMsg = u => 'اتوقف استقبالك للطلبات ساعة لأ�
 const paused = u => (u.pausedUntil || 0) > Date.now();
 const pub = u => ({ pushCount: ((db.push && db.push[u.id]) || []).length, topupPending: (db.complaints || []).some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')), pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: r05(u.wallet), trialCredit: r05(u.trialCredit || 0), freeRidesLeft: u.freeRides || 0, rejected: u.rejected, completedRides: u.role === 'rider' ? completedCount(u) : 0, loyaltyAvailable: loyaltyReady(u), hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash), hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
 const wd0 = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { id: d.id, hasPhoto: !!d.photo, hasCarPhoto: !!d.carPhoto, name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
-const withDriver = r => { const o = wd0(r); if (o.driver && o.driver.loc && ['accepted', 'arrived', 'started'].includes(o.status)) { const d = km(o.driver.loc, o.status === 'started' ? o.to : o.from) * 1.3; o.awayKm = +d.toFixed(1); o.etaMin = Math.max(1, Math.round(d / 30 * 60)); } return o; }; // ETA is a rough estimate: straight line x1.3 at 30 km/h
+const withDriver = r => { const o = wd0(r); const dd = dispatchFor(r.id); o.reached = r.reached != null ? r.reached : ((dd && dd.pushTargets) ? dd.pushTargets.length : 0); o.expireAt = r.expireAt || 0; if (o.driver && o.driver.loc && ['accepted', 'arrived', 'started'].includes(o.status)) { const d = km(o.driver.loc, o.status === 'started' ? o.to : o.from) * 1.3; o.awayKm = +d.toFixed(1); o.etaMin = Math.max(1, Math.round(d / 30 * 60)); } return o; }; // ETA is a rough estimate: straight line x1.3 at 30 km/h
 
 async function action(req, res, url) {
   let m;
