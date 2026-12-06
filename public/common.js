@@ -151,6 +151,25 @@ function satButton(m) {
     box.appendChild(b);
   } catch (e) { }
 }
+// the app's old name must never appear on the map: drop any basemap label that still carries it (the source is an OSM POI that Mapbox inherits)
+function hideOldBrand(gm) {
+  try {
+    const bad = ['sawaky', 'sawaki', 'sawak', 'سواكي', 'سواكى', 'سواقي'];
+    const keep = ['all'];
+    bad.forEach(b => {
+      keep.push(['!', ['in', b, ['downcase', ['coalesce', ['get', 'name'], '']]]]);
+      keep.push(['!', ['in', b, ['downcase', ['coalesce', ['get', 'name_en'], '']]]]);
+    });
+    const st = gm.getStyle(); if (!st || !st.layers) return;
+    st.layers.forEach(l => {
+      if (!l.layout || !l.layout['text-field']) return;
+      try {
+        const cur = gm.getFilter(l.id);
+        gm.setFilter(l.id, cur ? ['all', cur].concat(keep.slice(1)) : keep);
+      } catch (e) { }
+    });
+  } catch (e) { }
+}
 function mkMap(id) {
   const m = L.map(id).setView(FAYOUM, 13);
   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(m);
@@ -166,7 +185,7 @@ function mkMap(id) {
       try {
         let glLoaded = false;
         const layer = L.mapboxGL({ accessToken: MBX, style: 'mapbox://styles/mapbox/streets-v12', language: 'ar' }).addTo(m);
-        try { layer.getMapboxMap().on('load', () => { glLoaded = true; release(); try { osmStreets(layer.getMapboxMap()); } catch (e) { } }); } catch (e) { }
+        try { layer.getMapboxMap().on('load', () => { glLoaded = true; release(); try { hideOldBrand(layer.getMapboxMap()); } catch (e) { } try { osmStreets(layer.getMapboxMap()); } catch (e) { } }); } catch (e) { }
         setTimeout(() => { if (!glLoaded) { try { fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ u: location.pathname, e: { m: 'glload timeout 4s', f: 'common.js', l: 0, s: '' } }) }).catch(() => { }); } catch (e) { } release(); } }, 4000);
         m.removeLayer(osm);
         if (m.attributionControl) m.attributionControl.addAttribution('© Mapbox © OpenStreetMap');
