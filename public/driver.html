@@ -108,6 +108,10 @@ function setTab(t) { tab = t; poll(); }
 async function poll() {
   const p = diffPanel($('#panel'));
   try { me = await api('/api/me'); cur = await api('/api/rides/current'); } catch (e) { p.innerHTML = `<div class="card">${e.message}</div>`; return; }
+  // الكابتن بيكتب للراكب: أي rebuild للبانل بيمسح الإنبت المفتوح ويقفل الكيبورد
+  const ci = $('#cmin');
+  if (ci) { chatDraft = ci.value; if (cur) { try { localStorage.setItem('rydo_chat_' + cur.id, ci.value); } catch { } } }
+  if (ci && document.activeElement === ci) return;
   if (me && me.online && ('Notification' in window) && Notification.permission === 'denied') { try { await api('/api/driver/online', 'POST', { online: false }); me.online = false; } catch { } }
   ['req', 'earn', 'wal', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
   const showMap = tab === 'req' && !!cur;
@@ -215,18 +219,33 @@ async function renderRideScreen(p) {
     L.marker([cur.to.lat, cur.to.lng]).addTo(map).bindTooltip('الوجهة', { permanent: true })];
   const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'أنهي الرحلة'] }[cur.status];
   const head = cur.status === 'accepted' ? 'في الطريق للراكب' : cur.status === 'arrived' ? 'وصلت للراكب' : cur.status === 'started' ? 'في الطريق للوجهة' : (ST[cur.status] || 'رحلة شغالة');
+  if (!chatDraft) { try { chatDraft = localStorage.getItem('rydo_chat_' + cur.id) || ''; } catch { } }
   const eta = await rideRoute(target);
+  const gUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
   const etaTxt = eta ? `<span class="badge" style="background:#256a50;color:#fff">${eta.km} كم • ~${eta.min} دقيقة</span>` : '';
   p.innerHTML = `<div class="card" id="navcard" style="border:2px solid #2f7d5f">
       <div style="font-weight:800;font-size:17px">${head}</div>
       <div style="margin-top:6px">${etaTxt} ${cur.sos ? '<span class="badge" style="background:#c0392b;color:#fff">راكب بعت SOS</span>' : ''}</div>
       <div class="hint" style="margin-top:6px">${toRider ? 'الوجهة: مكان الراكب' : 'الوجهة: ' + (cur.toText || 'مكان نزول الراكب')}</div>
       ${next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : ''}
+      <a href="${gUrl}" target="_blank" rel="noopener" style="display:block;margin-top:8px;padding:11px 12px;border-radius:12px;border:2px solid #2f7d5f;background:rgba(47,125,95,.18);color:#f4efe3;text-align:center;font-weight:800;text-decoration:none">التوجيه في جوجل مابس</a>
     </div>
     <div class="card"><b>الراكب: ${cur.riderName}</b><br><a href="tel:${cur.riderPhone}">${cur.riderPhone}</a><br>${cur.km} كم - ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})${cur.toText ? '<br>' + cur.toText : ''}</div>` +
     chatCard(cur, 'driver') + `<button class="red" onclick="act('cancel')">إلغاء</button>`;
 }
 
+// بعد الإرسال بنضيف الفقاعة بنفسنا بدل ما نعمل rebuild للبانل (اللي بيقفل الكيبورد)
+const _sendChat = sendChat;
+sendChat = async function (id) {
+  const i = $('#cmin'); const t = i ? i.value.trim() : '';
+  await _sendChat(id);
+  if (!t || chatDraft) return;
+  try { localStorage.setItem('rydo_chat_' + id, ''); } catch { }
+  const list = document.querySelector('#panel .chatlist');
+  if (!list) return;
+  const hint = list.querySelector('.hint'); if (hint) hint.remove();
+  const b = document.createElement('div'); b.className = 'bubble mine'; b.textContent = t; list.appendChild(b); list.scrollTop = list.scrollHeight;
+};
 async function accept(id) { stopAlarm(); try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
 async function act(a) { let rs; if (a === 'cancel') { rs = await askReason(DREASONS); if (rs === null) return; } try { await api(`/api/rides/${cur.id}/${a}`, 'POST', a === 'cancel' ? { reason: rs } : undefined);  } catch (e) { alert(e.message); } poll(); }
 if ('serviceWorker' in navigator) {
@@ -237,4 +256,3 @@ if ('serviceWorker' in navigator) {
 }
 init();
 </script></body></html>
-
