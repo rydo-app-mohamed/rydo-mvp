@@ -1,5 +1,5 @@
 // Rydo service worker: makes the app installable and keeps the shell usable when the network drops.
-const CACHE = 'rydo-v5';
+const CACHE = 'rydo-v6'; // bumped 2026-12-06 so a new deploy always drops the old cached build
 const SHELL = ['/index.html', '/rider.html', '/driver.html', '/terms.html', '/privacy.html', '/offline.html',
   '/shared.css', '/common.js', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-180.png', '/favicon.png'];
@@ -13,6 +13,8 @@ self.addEventListener('activate', e => {
     .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+
+self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 
 self.addEventListener('fetch', e => {
   const req = e.request;
