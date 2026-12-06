@@ -259,6 +259,10 @@ const routes = {
     if (!/^01\d{9}$/.test(phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
     const u = Object.values(db.users).find(x => x.phone === phone && x.role === 'rider');
     if (!u) return send(res, 404, { error: 'مفيش حساب بالرقم ده' });
+    // A phone number alone must not set a password and hand out a session: the caller must already be signed in on
+    // this device as that account (his token), otherwise he needs a one-time link from the admin like a captain does.
+    const cur = auth(req);
+    if (!(cur && cur.id === u.id)) return send(res, 403, { error: 'سجّل دخولك الأول أو اطلب رابط باسورد من الإدارة على فيسبوك Rydo.Official.', adminLink: true });
     if (u.pass && u.pass.set) return send(res, 409, { error: 'الحساب ده عنده باسورد بالفعل. لو نسيته اطلب رابط باسورد من الإدارة.' });
     const pass = String(b.pass || '').trim();
     if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم 6 حروف على الأقل' });
@@ -287,6 +291,17 @@ const routes = {
     let u = Object.values(db.users).find(x => x.phone === b.phone && x.role === b.role);
     if (b.resume && !u) return send(res, 401, {});
     if (u && !b.resume) return send(res, 409, { error: 'الرقم ده مسجل بالفعل. ادخل برقمك والباسورد.' });
+    if (u && b.resume) {
+      // A phone number alone must never mint a session: resume only continues a device that already holds this
+      // account's token, or one that also gives the account password.
+      const cur = auth(req);
+      const sameDevice = !!(cur && cur.id === u.id);
+      const hasPass = !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash);
+      const given = String(b.pass || '');
+      let passOkNow = false;
+      if (hasPass && given) { const h = pbk(given, u.pass.salt); passOkNow = h.length === u.pass.hash.length && crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(u.pass.hash, 'hex')); }
+      if (!sameDevice && !passOkNow) return send(res, 401, { error: 'لازم تدخل برقمك والباسورد', needsLogin: true });
+    }
     if (!u) {
       if (b.role === 'driver') {
         if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(String(b.photo || ''))) return send(res, 400, { error: 'لازم ترفع صورتك الشخصية (JPG أو PNG)' });
