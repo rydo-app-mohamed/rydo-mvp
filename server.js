@@ -190,6 +190,7 @@ const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h)); };
+const MIN_KM = 0.5; // owner (2026-12-06): any trip under 500 m is counted as 500 m
 const MIN_FARE = { car: 25, moto: 20 }; // owner (2026-12-06): minimum fare: car 25 EGP, moto 20 EGP; nothing else about pricing changes
 const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(Math.round(p.perKm * d), MIN_FARE[t] || MIN_FARE.car); };
 const ROAD_FACTOR = 1.3, rcache = new Map();
@@ -299,7 +300,7 @@ const routes = {
   },
   'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
   'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '', minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP }),
-  'POST /api/estimate': async (req, res) => { const b = await body(req); if (!b.from || !b.to || typeof b.from.lat !== 'number' || typeof b.to.lat !== 'number') return send(res, 400, { error: 'حدد مكان الانطلاق والوجهة' }); const rd = await roadKm(b.from, b.to), d = rd.km; const uu = auth(req), loy = loyaltyReady(uu), base = { car: fare(d, 'car'), moto: fare(d, 'moto') }; send(res, 200, { km: +d.toFixed(1), road: rd.road, loyalty: loy, base, fares: { car: loy ? loyFare(base.car, 'car') : base.car, moto: loy ? loyFare(base.moto, 'moto') : base.moto } }); },
+  'POST /api/estimate': async (req, res) => { const b = await body(req); if (!b.from || !b.to || typeof b.from.lat !== 'number' || typeof b.to.lat !== 'number') return send(res, 400, { error: 'حدد مكان الانطلاق والوجهة' }); const rd = await roadKm(b.from, b.to), d = Math.max(MIN_KM, rd.km); const uu = auth(req), loy = loyaltyReady(uu), base = { car: fare(d, 'car'), moto: fare(d, 'moto') }; send(res, 200, { km: +d.toFixed(1), road: rd.road, loyalty: loy, base, fares: { car: loy ? loyFare(base.car, 'car') : base.car, moto: loy ? loyFare(base.moto, 'moto') : base.moto } }); },
   'POST /api/rides': async (req, res) => {
     const u = auth(req); if (!u || u.role !== 'rider') return send(res, 401, {});
     const b = await body(req);
@@ -308,7 +309,7 @@ const routes = {
     if (Object.values(db.rides).some(r => r.riderId === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'عندك رحلة شغالة' });
     const vtype = b.vehicleType, to = b.to;
     if (!VT.includes(vtype)) return send(res, 400, { error: 'اختار نوع المركبة' });
-    const d = (await roadKm(b.from, to)).km;
+    const d = Math.max(MIN_KM, (await roadKm(b.from, to)).km);
     const base = fare(d, vtype), loy = loyaltyReady(u);
     const f = loy ? loyFare(base, vtype) : base, discount = base - f, coupon = '';
     let schedAt = 0; if (b.schedAt) { schedAt = Number(b.schedAt); if (!(schedAt >= Date.now() + 14 * 60000 && schedAt <= Date.now() + 7 * 86400e3)) return send(res, 400, { error: 'ميعاد الرحلة لازم يكون بعد ربع ساعة على الأقل وفي خلال ٧ أيام' }); }
