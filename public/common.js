@@ -129,6 +129,28 @@ function osmStreets(gm) {
   };
   goTown(); try { gm.on('moveend', goTown); } catch (e) { }
 }
+// satellite view: a Mapbox satellite raster over the basemap, toggled from the map corner and remembered on the device
+function satButton(m) {
+  try {
+    const box = m.getContainer();
+    const b = document.createElement('button');
+    b.type = 'button'; b.title = 'صور الأقمار الصناعية'; b.textContent = '🛰️';
+    b.style.cssText = 'position:absolute;z-index:900;right:10px;bottom:28px;width:44px;height:44px;border-radius:12px;border:2px solid #2f7d5f;background:rgba(20,24,28,.82);color:#f4efe3;font-size:19px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0';
+    let layer = null;
+    const pane = m.createPane('satpane'); pane.style.zIndex = 450; pane.style.pointerEvents = 'none';
+    const paint = on => { b.style.background = on ? '#2f7d5f' : 'rgba(20,24,28,.82)'; };
+    const show = () => {
+      if (!MBX) return;
+      if (!layer) layer = L.tileLayer('https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/256/{z}/{x}/{y}@2x?access_token=' + MBX, { maxZoom: 19, tileSize: 256, pane: 'satpane', attribution: '© Mapbox © OpenStreetMap' });
+      layer.addTo(m); paint(true);
+    };
+    const hide = () => { try { if (layer) m.removeLayer(layer); } catch (e) { } paint(false); };
+    let on = false; try { on = localStorage.getItem('rydo_sat') === '1'; } catch (e) { }
+    if (on) show();
+    b.onclick = () => { on = !on; try { localStorage.setItem('rydo_sat', on ? '1' : '0'); } catch (e) { } on ? show() : hide(); };
+    box.appendChild(b);
+  } catch (e) { }
+}
 function mkMap(id) {
   const m = L.map(id).setView(FAYOUM, 13);
   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(m);
@@ -152,6 +174,7 @@ function mkMap(id) {
     }).catch(() => release());
   }).catch(() => release());
   placeLabels(m);
+  satButton(m);
   return m;
 }
 async function signup(extra) {
