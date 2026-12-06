@@ -232,6 +232,7 @@ async function poll() {
   if ((me.wallet || 0) < MINW) return p.innerHTML = h + `<div class="card"><b>لازم تشحن محفظتك الأول</b><br>المحفظة لازم يكون فيها ${MINW} جنيه على الأقل قبل ما تستقبل طلبات، وأول شحن لازم ${MINFIRST} جنيه على الأقل. رصيدك دلوقتي ${M(me.wallet)} جنيه.<br><span class="hint">الشحن بيتم من إدارة رايدو.</span></div>` + topupBtn(me);
   if ((me.pausedUntil || 0) > Date.now()) h += `<div class="card" style="border:2px solid #b3261e"><b>استقبالك متوقف مؤقتاً</b><br>لغيت أكتر من 5 طلبات، فاتوقف الاستقبال ساعة. تقدر ترجع بعد ${Math.max(1, Math.ceil((me.pausedUntil - Date.now()) / 60000))} دقيقة.</div>`;
   if (noPush) h += pushCard();
+  if (noPush && me.online) h += `<div class="card" style="border:2px solid #f0b429"><b>الإشعارات مش شغالة على موبايلك</b><br>سيب التطبيق مفتوح على الشاشة علشان يوصلك الطلب. لو قفلت التطبيق أو قفلت الشاشة مش هيوصلك إشعار.</div>`;
   if (lastPush !== null) h += `<div class="card" style="padding:10px 14px"><span class="hint">${lastPush ? 'آخر إشعار وصل للجهاز: ' + new Date(lastPush).toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }) : 'الجهاز مستلمش ولا إشعار لحد دلوقتي'}</span></div>`;
   p.innerHTML = h;
   if (pendingScroll) { const el = document.getElementById('req_' + pendingScroll); pendingScroll = null; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
