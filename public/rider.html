@@ -54,11 +54,17 @@ async function render() {
   // home
   if (cur) {
     const schedSoon = !!(cur.schedAt && cur.status === 'requested' && Date.now() < cur.schedAt - 30 * 60000);
-    const deadline = cur.schedAt ? Math.max(cur.schedAt + 15 * 60000, cur.created + 10 * 60000) : cur.created + 10 * 60000;
+    const deadline = cur.expireAt || (cur.schedAt ? Math.max(cur.schedAt + 15 * 60000, cur.created + 10 * 60000) : cur.created + 10 * 60000);
     const leftMin = Math.max(0, Math.ceil((deadline - Date.now()) / 60000));
     const head = cur.status !== 'requested' ? ST[cur.status] : (schedSoon ? 'رحلتك مجدولة' : 'بندور على كابتن قريب منك');
     let h = `<div class="card"><b>${head}</b>${cur.schedAt && cur.status === 'requested' ? ` <span class="badge">ميعاد ${new Date(cur.schedAt).toLocaleString('ar-EG-u-nu-latn', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}</span>` : ''} <span class="badge">${VTN[cur.vehicleType] || ''}</span><br>المسافة ${cur.km} كم - الأجرة ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})`;
     if (cur.status === 'requested') h += schedSoon ? `<div class="hint">هتظهر للكباتن قبل الميعاد بنص ساعة. مش محتاج تعمل حاجة.</div>` : `<div class="hint">لو مفيش كابتن قبل ${leftMin} دقيقة هنلغي الطلب لوحده، ومش هيتحسب عليك حاجة.</div>`;
+    if (cur.status === 'requested' && !schedSoon) {
+      const rn = cur.reached || 0, waited = Math.max(0, Math.floor((Date.now() - cur.created) / 60000)), cap = Math.max(1, Math.ceil(((deadline - cur.created) / 60000)));
+      h += rn > 0
+        ? `<div class="hint" style="border-top:1px solid #e6e6e6;padding-top:6px;margin-top:6px">طلبك وصل لـ ${rn} كابتن ${VTN[cur.vehicleType] || ''} على موبايلاتهم. أول واحد يقبل بياخد الرحلة.<br>بقالك مستني ${waited} دقيقة من ${cap}.</div>`
+        : `<div class="hint" style="border-top:1px solid #e6e6e6;padding-top:6px;margin-top:6px">طلبك لسه موصلش لكابتن على موبايله. بنحاول تاني، وبقالك مستني ${waited} دقيقة من ${cap}.</div>`;
+    }
     if (cur.status === 'requested' && !schedSoon && caps) {
       const n = caps[cur.vehicleType] || 0, other = cur.vehicleType === 'car' ? 'moto' : 'car', no = caps[other] || 0;
       if (!n) h += no
