@@ -35,6 +35,7 @@ function placeLabels(m) {
   const Z = { city: 8, town: 10, markaz: 10, village: 11, hamlet: 13, neighbourhood: 13, place: 13, street: 16 };
   const PRI = { city: 0, markaz: 1, town: 1, village: 2, hamlet: 3, neighbourhood: 3, place: 3, street: 4 };
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const AR = /[\u0600-\u06FF]/; // a label with no Arabic letters is not shown: the map must not read English
   const mc = {}; let pdiv = null, pspan = null;
   function size(t, k) { const key = k + '|' + t; if (mc[key]) return mc[key]; if (!pdiv) { pdiv = document.createElement('div'); pdiv.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;z-index:-1'; pspan = document.createElement('span'); pdiv.appendChild(pspan); document.body.appendChild(pdiv); } pdiv.className = 'plbl plbl-' + k; pspan.textContent = t; const v = [pspan.offsetWidth, pspan.offsetHeight]; mc[key] = v; return v; }
   function box(cx, cy, w, h, a) { const c = Math.cos(a), s = Math.sin(a), hw = w / 2, hh = h / 2; return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(p => [cx + p[0] * c - p[1] * s, cy + p[0] * s + p[1] * c]); }
@@ -44,7 +45,7 @@ function placeLabels(m) {
     const z = m.getZoom(); let b = m.getBounds();
     if (Math.abs(b.getNorth() - b.getSouth()) < 1e-6) { const c = m.getCenter(); b = L.latLngBounds([c.lat - 0.12, c.lng - 0.12], [c.lat + 0.12, c.lng + 0.12]); } else { b = b.pad(0.12); }
     const cand = [];
-    for (let i = 0; i < data.length; i++) { const p = data[i], need = Z[p.k] == null ? 14 : Z[p.k]; if (z < need || !b.contains(L.latLng(p.lat, p.lng))) continue; cand.push(p); }
+    for (let i = 0; i < data.length; i++) { const p = data[i], need = Z[p.k] == null ? 14 : Z[p.k]; if (z < need || !AR.test(p.n) || !b.contains(L.latLng(p.lat, p.lng))) continue; cand.push(p); }
     cand.sort((x, y) => (PRI[x.k] == null ? 5 : PRI[x.k]) - (PRI[y.k] == null ? 5 : PRI[y.k]));
     g.clearLayers(); const placed = []; const sz = m.getSize(); let n = 0;
     for (let i = 0; i < cand.length && n < 110; i++) {
@@ -85,6 +86,7 @@ function osmStreets(gm) {
       if (gm.getSource('osm-streets')) return;
       const feats = [];
       for (const w of data) {
+        if (!/[\u0600-\u06FF]/.test(String(w.n || ''))) continue;
         const c = []; for (let i = 0; i < w.p.length; i += 2) c.push([w.p[i + 1], w.p[i]]);
         if (c.length > 1) feats.push({ type: 'Feature', properties: { n: w.n, k: w.k }, geometry: { type: 'LineString', coordinates: c } });
       }
@@ -92,14 +94,14 @@ function osmStreets(gm) {
       const layers = (gm.getStyle() || {}).layers || [];
       const firstSym = layers.find(l => l.type === 'symbol');
       const before = firstSym ? firstSym.id : undefined;
-      gm.addLayer({ id: 'osm-streets-line', type: 'line', source: 'osm-streets', layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#7d848d', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 14, 1.6, 17, 3] } }, before);
-      gm.addLayer({ id: 'osm-streets-label', type: 'symbol', source: 'osm-streets', minzoom: 12.5,
-        layout: { 'symbol-placement': 'line', 'text-field': ['get', 'n'], 'text-font': ['Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 9, 17, 12], 'symbol-spacing': 320, 'text-max-angle': 45, 'text-padding': 2 },
+      gm.addLayer({ id: 'osm-streets-line', type: 'line', source: 'osm-streets', minzoom: 8.5, layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#7d848d', 'line-width': ['interpolate', ['linear'], ['zoom'], 8.5, 0.5, 11, 0.9, 14, 1.6, 17, 3] } }, before);
+      gm.addLayer({ id: 'osm-streets-label', type: 'symbol', source: 'osm-streets', minzoom: 9.5,
+        layout: { 'symbol-placement': 'line', 'text-field': ['get', 'n'], 'text-font': ['Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 9.5, 8.5, 13, 9.5, 17, 12], 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 9.5, 620, 13, 320], 'text-max-angle': 45, 'text-padding': 2 },
         paint: { 'text-color': '#5b6169', 'text-halo-color': '#ffffff', 'text-halo-width': 1.3 } }, before);
     } catch (e) { }
   };
-  const go = () => { try { if (gm.getZoom() < 11 || gm.getSource('osm-streets')) return; if (!osmP) osmP = fetch('/osm-streets.json').then(r => r.json()); osmP.then(put).catch(() => { }); } catch (e) { } };
+  const go = () => { try { if (gm.getZoom() < 8.5 || gm.getSource('osm-streets')) return; if (!osmP) osmP = fetch('/osm-streets.json').then(r => r.json()); osmP.then(put).catch(() => { }); } catch (e) { } };
   go(); try { gm.on('moveend', go); } catch (e) { }
   // town streets (residential and the like): one 137 KB file for the six markaz towns, fetched only at street zoom
   const goTown = () => {
@@ -111,6 +113,7 @@ function osmStreets(gm) {
           if (gm.getSource('osm-town')) return;
           const feats = [];
           for (const w of data) {
+            if (!/[\u0600-\u06FF]/.test(String(w.n || ''))) continue;
             const c = []; for (let i = 0; i < w.p.length; i += 2) c.push([w.p[i + 1], w.p[i]]);
             if (c.length > 1) feats.push({ type: 'Feature', properties: { n: w.n }, geometry: { type: 'LineString', coordinates: c } });
           }
