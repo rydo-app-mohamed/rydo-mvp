@@ -1,6 +1,6 @@
 <!doctype html><html lang="ar" dir="rtl" class="dark"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - كابتن</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9"><style>#app{display:flex;flex-direction:column}#app>#notices{order:1}#app>main{order:2}#app>#map{order:3}#statusbar{position:sticky;top:0;z-index:5}#statusbar button{margin-top:0}</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9"><style>#app{display:flex;flex-direction:column}#app>#notices{order:1}#app>main{order:2}#app>#map{order:3;height:46vh}.card{box-sizing:border-box}#statusbar{position:sticky;top:0;z-index:5}#statusbar button{margin-top:0}</style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <body class="dark"><header><span>رايدو - كابتن</span><span id="who"></span></header>
 <div id="login" hidden><main style="min-height:100vh"><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p>
@@ -109,7 +109,9 @@ async function poll() {
   try { me = await api('/api/me'); cur = await api('/api/rides/current'); } catch (e) { p.innerHTML = `<div class="card">${e.message}</div>`; return; }
   if (me && me.online && ('Notification' in window) && Notification.permission === 'denied') { try { await api('/api/driver/online', 'POST', { online: false }); me.online = false; } catch { } }
   ['req', 'earn', 'wal', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
-  $('#map').style.display = tab === 'req' ? 'block' : 'none'; if (tab === 'req') map.invalidateSize();
+  const showMap = tab === 'req' && !!cur;
+  $('#map').style.display = showMap ? 'block' : 'none';
+  if (showMap) setTimeout(() => { try { map.invalidateSize(); } catch { } }, 250);
   rideMk.forEach(m => map.removeLayer(m)); rideMk = [];
   if (me.rejected) return p.innerHTML = '<div class="card"><b>تم رفض طلبك</b><br>اتواصل مع الإدارة لو عايز تعرف السبب أو تعيد التقديم.</div>';
   if (!me.approved) return p.innerHTML = '<div class="card"><b>حسابك مستني موافقة الإدارة</b><br>لما الإدارة توافق هيظهر زر استقبال الرحلات هنا لوحده. مش محتاج تعمل حاجة.</div>';
@@ -139,8 +141,6 @@ async function poll() {
     } else {
       h += `<div class="card" id="noreq"><b>مفيش طلبات دلوقتي</b><br>أول ما يجيلك طلب في نوع عربيتك هيظهر هنا على طول.</div>`;
     }
-  } else {
-    h += `<div class="card" id="noreq"><b>الاستقبال مقفول</b><br>${noPush ? 'فعّل الإشعارات الأول علشان تقدر تشغّل الاستقبال.' : 'دوس «ابدأ الاستقبال» فوق علشان الطلبات توصلك.'}</div>`;
   }
   const paidNow = Math.round(((me.wallet || 0) - (me.trialCredit || 0)) * 2) / 2;
   if (!me.freeRidesLeft && paidNow < MINW) return p.innerHTML = h + `<div class="card"><b>خلصت رحلاتك المجانية</b><br>علشان تستقبل طلبات تاني لازم يكون في محفظتك ${MINW} جنيه مشحونين على الأقل. الرصيد التجريبي (${M(me.trialCredit || 0)} جنيه) مش بيتحسب في الحد ده. رصيدك المشحون دلوقتي ${M(paidNow)} جنيه.<br>أول شحن لازم ${MINFIRST} جنيه على الأقل، والشحن بيتم من إدارة رايدو.<br><span class="hint">ابعت طلب الشحن وهنشحنهولك في أقرب وقت.</span></div>` + topupBtn(me);
@@ -161,21 +161,28 @@ function statusCard(noPush, online) {
   const bell = noPush ? '\u{1F515}' : '\u{1F514}';
   const wallet = sum ? sum.wallet : (me ? me.wallet : 0);
   const net = sum ? sum.todayNet : 0;
+  const dot = `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${online ? '#2f7d5f' : '#8a8f94'};margin-left:6px;vertical-align:middle"></span>`;
   return `<div class="card" id="statusbar" style="border:2px solid ${online ? '#2f7d5f' : '#4a5056'}">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <div style="flex:1;min-width:88px">
-        <div style="font-weight:800;font-size:15px;white-space:nowrap">${online ? '\u{1F7E2} بتستقبل طلبات' : '\u26AA مش بتستقبل طلبات'}</div>
+      <div style="flex:1 1 auto;min-width:0">
+        <div style="font-weight:800;font-size:15px;white-space:nowrap">${dot}${online ? 'بتستقبل طلبات' : 'مش بتستقبل طلبات'}</div>
         <div class="hint" style="margin:2px 0 0;font-size:12px;white-space:nowrap">${bell} ${noPush ? 'الإشعارات مقفولة' : 'الإشعارات شغالة'}</div>
       </div>
-      <button onclick="bellTap()" aria-label="حالة الإشعارات" title="حالة الإشعارات" style="width:auto;min-width:44px;padding:9px;font-size:18px;background:${noPush ? '#4a5056' : '#256a50'}">${bell}</button>
+      <button onclick="bellTap()" aria-label="حالة الإشعارات" style="flex:0 0 auto;width:auto;min-width:44px;padding:9px;font-size:18px;background:${noPush ? '#4a5056' : '#256a50'}">${bell}</button>
       ${noPush
-        ? `<button onclick="enablePush()" style="width:auto;min-width:118px;background:#256a50">فعّل الإشعارات</button>`
-        : `<button onclick="toggle()" style="width:auto;min-width:118px;background:${online ? '#c0392b' : '#256a50'}">${online ? 'أوقف الاستقبال' : 'ابدأ الاستقبال'}</button>`}
+        ? `<button onclick="enablePush()" style="flex:0 0 auto;width:auto;min-width:118px;background:#256a50">فعّل الإشعارات</button>`
+        : `<button onclick="toggle()" style="flex:0 0 auto;width:auto;min-width:118px;background:${online ? '#c0392b' : '#256a50'}">${online ? 'أوقف الاستقبال' : 'ابدأ الاستقبال'}</button>`}
     </div>
-    <div style="display:flex;align-items:center;gap:8px;margin-top:10px;border-top:1px solid #4a5056;padding-top:9px">
-      <div style="flex:1;font-size:15px"><span class="hint">المحفظة</span><br><b>${money(wallet)}</b></div>
-      <div style="flex:1;font-size:15px"><span class="hint">صافي ربح اليوم</span><br><b>${money(net)}</b></div>
-      <button onclick="toggleMoney()" style="width:auto;min-width:62px;padding:9px 10px;font-size:14px;background:#4a5056">${hideMoney ? 'إظهار' : 'إخفاء'}</button>
+    <div style="display:flex;align-items:center;gap:6px;margin-top:10px;border-top:1px solid #4a5056;padding-top:9px">
+      <div style="flex:1 1 0;min-width:0;text-align:center">
+        <div class="hint" style="font-size:12px;white-space:nowrap">المحفظة</div>
+        <div style="font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${money(wallet)}</div>
+      </div>
+      <div style="flex:1 1 0;min-width:0;text-align:center">
+        <div class="hint" style="font-size:12px;white-space:nowrap">صافي ربح اليوم</div>
+        <div style="font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${money(net)}</div>
+      </div>
+      <button onclick="toggleMoney()" style="flex:0 0 auto;width:auto;min-width:56px;padding:9px 6px;font-size:13px;background:#4a5056">${hideMoney ? 'إظهار' : 'إخفاء'}</button>
     </div>
   </div>`;
 }
