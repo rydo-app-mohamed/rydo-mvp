@@ -71,7 +71,7 @@ function glReady() {
   const ld = s => new Promise((res, rej) => { const e = document.createElement('script'); e.src = s; e.async = true; e.crossOrigin = 'anonymous'; e.onload = res; e.onerror = () => rej(new Error('cdn')); document.head.appendChild(e); });
   glP = ld('https://unpkg.com/mapbox-gl@3.7.0/dist/mapbox-gl.js')
     .then(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://unpkg.com/mapbox-gl@3.7.0/dist/mapbox-gl.css'; document.head.appendChild(l); return ld('https://unpkg.com/mapbox-gl-leaflet@0.0.16/leaflet-mapbox-gl.js'); })
-    .then(() => { try { mapboxgl.accessToken = MBX; mapboxgl.setRTLTextPlugin('/rtl-text.js', true); } catch (e) { } return true; });
+    .then(() => { try { mapboxgl.accessToken = MBX; mapboxgl.setRTLTextPlugin('/api/rtl-text.js', true); } catch (e) { } return true; });
   glP.catch(() => { glP = null; });
   return glP;
 }
