@@ -170,9 +170,9 @@ async function initDb() { // runs before listen: Neon, when configured, is the s
 }
 const id = () => crypto.randomBytes(6).toString('hex');
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
-const PRICE = { car: { perKm: 10 }, moto: { perKm: 7 } }; // flat per-km pricing from the owner (2026-12-05): car 10 EGP/km, moto 7 EGP/km, no base fare, no minimum, no long-trip taper; real road distance is ~1.3x straight line
+const PRICE = { car: { perKm: 10 }, moto: { perKm: 7 } }; // pricing from the owner (2026-12-06): a fixed start amount plus per-km: car 25 start then 10 EGP/km, moto 20 start then 7 EGP/km, no long-trip taper; real road distance is ~1.3x straight line
 const r05 = x => Math.round((+x || 0) * 2) / 2;
-const loyFare = (f, t) => Math.max(MIN_FARE[t] || MIN_FARE.car, r05(f * 0.9)); // 10% off, never below the minimum
+const loyFare = (f, t) => Math.max(START[t] || START.car, r05(f * 0.9)); // 10% off the whole fare, never below the start amount
 const completedCount = u => Object.values(db.rides).filter(r => r.riderId === u.id && r.status === 'completed').length;
 const loyaltyReady = u => { if (!u || u.role !== 'rider') return false; const n = completedCount(u); return n > 0 && n % 5 === 0 && Math.floor(n / 5) > (u.loyaltyRedeemed || 0); }; // money a person sees is a whole or a half pound
 const TRIAL_CREDIT = 100, TRIAL_FREE_RIDES = 5; // captain trial: 100 EGP credit and 5 commission-free rides
@@ -191,8 +191,8 @@ const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h)); };
 const MIN_KM = 0.5; // owner (2026-12-06): any trip under 500 m is counted as 500 m
-const MIN_FARE = { car: 25, moto: 20 }; // owner (2026-12-06): minimum fare: car 25 EGP, moto 20 EGP; nothing else about pricing changes
-const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(Math.round(p.perKm * d), MIN_FARE[t] || MIN_FARE.car); };
+const START = { car: 25, moto: 20 }; // owner (2026-12-06): meter start (base fare) paid on every trip: car 25 EGP, moto 20 EGP, added on top of the per-km charge
+const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return (START[t] || START.car) + Math.round(p.perKm * d); };
 const ROAD_FACTOR = 1.3, rcache = new Map();
 // Real driving distance from Mapbox Directions (free tier); falls back to straight line x ROAD_FACTOR if it fails.
 const roadKm = async (a, b) => {
