@@ -44,6 +44,7 @@ function setTab(t) { tab = t; if (t === 'trips') loadHist(); render(); }
 async function loadHist() { try { hist = await api('/api/rides/history'); } catch { } render(); }
 let caps = null;
 async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem(TK); location.reload(); return; } } try { caps = cur && cur.online ? cur.online : await api('/api/captains/online'); } catch { } if (cur) last = cur; else if (last && !['completed', 'cancelled'].includes(last.status)) { try { const h = await api('/api/rides/history'); last = h.find(x => x.id === last.id) || last; } catch { } } render(); }
+const mins = n => { n = Math.round(n); return n <= 0 ? 'أقل من دقيقة' : n === 1 ? 'دقيقة' : n === 2 ? 'دقيقتين' : n <= 10 ? n + ' دقايق' : n + ' دقيقة'; };
 async function render() {
   ['home', 'trips', 'offers', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
   $('#map').style.display = tab === 'home' && (pin.from || cur) ? 'block' : 'none'; if (tab === 'home' && map) map.invalidateSize(); $('#msb').hidden = !($('#map').style.display === 'block' && !cur && tab === 'home');
@@ -58,12 +59,12 @@ async function render() {
     const leftMin = Math.max(0, Math.ceil((deadline - Date.now()) / 60000));
     const head = cur.status !== 'requested' ? ST[cur.status] : (schedSoon ? 'رحلتك مجدولة' : 'بندور على كابتن قريب منك');
     let h = `<div class="card"><b>${head}</b>${cur.schedAt && cur.status === 'requested' ? ` <span class="badge">ميعاد ${new Date(cur.schedAt).toLocaleString('ar-EG-u-nu-latn', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}</span>` : ''} <span class="badge">${VTN[cur.vehicleType] || ''}</span><br>المسافة ${cur.km} كم - الأجرة ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})`;
-    if (cur.status === 'requested') h += schedSoon ? `<div class="hint">هتظهر للكباتن قبل الميعاد بنص ساعة. مش محتاج تعمل حاجة.</div>` : `<div class="hint">لو مفيش كابتن قبل ${leftMin} دقيقة هنلغي الطلب لوحده، ومش هيتحسب عليك حاجة.</div>`;
+    if (cur.status === 'requested') h += schedSoon ? `<div class="hint">هتظهر للكباتن قبل الميعاد بنص ساعة. مش محتاج تعمل حاجة.</div>` : `<div class="hint">لو مفيش كابتن خلال ${mins(leftMin)} هنلغي الطلب لوحده، ومش هيتحسب عليك حاجة.</div>`;
     if (cur.status === 'requested' && !schedSoon) {
       const rn = cur.reached || 0, waited = Math.max(0, Math.floor((Date.now() - cur.created) / 60000)), cap = Math.max(1, Math.ceil(((deadline - cur.created) / 60000)));
       h += rn > 0
-        ? `<div class="hint" style="border-top:1px solid #e6e6e6;padding-top:6px;margin-top:6px">طلبك وصل لـ ${rn} كابتن ${VTN[cur.vehicleType] || ''} على موبايلاتهم. أول واحد يقبل بياخد الرحلة.<br>بقالك مستني ${waited} دقيقة من ${cap}.</div>`
-        : `<div class="hint" style="border-top:1px solid #e6e6e6;padding-top:6px;margin-top:6px">طلبك لسه موصلش لكابتن على موبايله. بنحاول تاني، وبقالك مستني ${waited} دقيقة من ${cap}.</div>`;
+        ? `<div class="hint" style="border-top:1px solid #e6e6e6;padding-top:6px;margin-top:6px">طلبك وصل لـ ${rn} كابتن ${VTN[cur.vehicleType] || ''} على موبايلاتهم. أول واحد يقبل بياخد الرحلة.<br>بقالك مستني ${mins(waited)} من ${mins(cap)}.</div>`
+        : `<div class="hint" style="border-top:1px solid #e6e6e6;padding-top:6px;margin-top:6px">طلبك لسه موصلش لكابتن على موبايله. بنحاول تاني، وبقالك مستني ${mins(waited)} من ${mins(cap)}.</div>`;
     }
     if (cur.status === 'requested' && !schedSoon && caps) {
       const n = caps[cur.vehicleType] || 0, other = cur.vehicleType === 'car' ? 'moto' : 'car', no = caps[other] || 0;
@@ -73,7 +74,7 @@ async function render() {
     }
     if (cur.discount) h += `<br>خصم ولاء 10٪: ${cur.discount} جنيه`;
     if (cur.sos) h += ' <span class="badge" style="background:#a8392d;color:#fff">تم إبلاغ الإدارة عن الطوارئ</span>';
-    if (cur.etaMin) h += `<br><b>${cur.status === 'started' ? 'الوصول للوجهة' : 'الكابتن هيوصلك'} تقريباً بعد ${cur.etaMin} دقيقة</b> (${cur.awayKm} كم)`;
+    if (cur.etaMin) h += `<br><b>${cur.status === 'started' ? 'الوصول للوجهة' : 'الكابتن هيوصلك'} تقريباً بعد ${mins(cur.etaMin)}</b> (${cur.awayKm} كم)`;
     if (cur.driver) h += `<div style="display:flex;align-items:center;gap:12px;margin-top:10px">${avatarHtml(cur.driver, 72)}<div><b>الكابتن: ${cur.driver.name}</b> ${cur.driver.rating ? '★' + cur.driver.rating : ''}<div style="display:flex;align-items:center;gap:8px;margin:6px 0">${carThumbHtml(cur.driver, 52)}<span>${cur.driver.car} ${cur.driver.color || ''} - لوحة ${cur.driver.plate}</span></div><a href="tel:${cur.driver.phone}">${cur.driver.phone}</a></div></div>`;
     if (cur.payment === 'vodafone' && cur.driver) h += `<div class="hint">الدفع: حوّل المبلغ على رقم الكابتن بفودافون كاش (تسجيل فقط، رايدو مش بتحول فلوس).</div>`;
     h += `</div>`; h += `<button class="light" onclick="shareTrip('${cur.share}')">شارك رحلتك مع حد</button>`; if (cur.driver) h += `<button class="sos" onclick="sos()">SOS طوارئ</button>`;
