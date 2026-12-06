@@ -104,7 +104,7 @@ function setTab(t) { tab = t; poll(); }
 async function poll() {
   const p = diffPanel($('#panel'));
   try { me = await api('/api/me'); cur = await api('/api/rides/current'); } catch (e) { p.innerHTML = `<div class="card">${e.message}</div>`; return; }
-  if (me && me.online && ('Notification' in window) && Notification.permission !== 'granted') { try { await api('/api/driver/online', 'POST', { online: false }); me.online = false; } catch { } }
+  if (me && me.online && ('Notification' in window) && Notification.permission === 'denied') { try { await api('/api/driver/online', 'POST', { online: false }); me.online = false; } catch { } }
   ['req', 'earn', 'wal', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
   $('#map').style.display = tab === 'req' ? 'block' : 'none'; if (tab === 'req') map.invalidateSize();
   rideMk.forEach(m => map.removeLayer(m)); rideMk = [];
