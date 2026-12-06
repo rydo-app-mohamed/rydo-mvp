@@ -84,7 +84,7 @@ async function render() {
   const pl = PL(); const placeBtns = (pl.home || pl.work) ? `<div class="card"><b>أماكنك</b><div class="chips">${pl.home ? `<div class="chip" onclick="usePlace('home')">البيت</div>` : ''}${pl.work ? `<div class="chip" onclick="usePlace('work')">الشغل</div>` : ''}</div></div>` : '';
   if (!pin.from) return p.innerHTML = msg + homeHtml();
   if (!est) est = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.from }) }).then(r => r.json());
-  if (!pin.to) { p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد وجهتك</div>' + placeBtns; return; }
+  if (!pin.to) { p.innerHTML = msg + '<div class="card">اضغط على الخريطة لتحديد وجهتك</div>' + sugCard() + placeBtns; return; }
   est = await fetch('/api/estimate', { method: 'POST', body: JSON.stringify({ from: pin.from, to: pin.to || pin.from }) }).then(r => r.json());
   const price = est.fares[vt];
   const noOne = caps && !(caps[vt] > 0);
@@ -130,6 +130,15 @@ async function msGo() { const v = document.getElementById('mq').value; if (v.tri
 function mpick(i) { const x = mres[i]; if (!x) return; ensureFrom(); setPin('to', x.lat, x.lng); pin.toText = x.name; fitTo([[pin.from.lat, pin.from.lng], [x.lat, x.lng]]); mres = []; mqv = ''; document.getElementById('mq').value = ''; showMres(); render(); }
 function rq() { render(); const i = document.getElementById('q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
 function pickRes(i) { const x = qres[i]; ensureFrom(); setPin('to', x.lat, x.lng); pin.toText = x.name; qres = []; qv = ''; fitTo([[pin.from.lat, pin.from.lng], [x.lat, x.lng]]); render(); }
+const SUGG = ['جامعة الفيوم', 'مستشفى الفيوم العام', 'محطة قطارات الفيوم', 'موقف مصر', 'سوق الخضار', 'سنورس', 'أبشواي', 'أطسا', 'طامية'];
+const SUGH = { place: 'معلم في الفيوم', city: 'مدينة', town: 'مدينة', markaz: 'مركز', village: 'قرية', neighbourhood: 'حي', street: 'شارع' };
+function sugCard() {
+  const it = SUGG.map(nm => LPL.find(x => x.n === nm)).filter(Boolean);
+  if (!it.length) return '';
+  return `<div class="card"><b>أماكن مقترحة</b><div class="hint">اضغط على المكان وهيتبقى وجهتك على طول</div>` +
+    it.map(p => `<div class="kv" style="padding:9px 0;border-top:1px solid rgba(255,255,255,.08)" onclick="sugGo('${p.n.replace(/'/g, '')}')"><span>📍 ${p.n}<br><span class="hint">${SUGH[p.k] || 'مكان'} · ${p.m}</span></span><b style="color:#8fd6b4">اختار</b></div>`).join('') + `</div>`;
+}
+function sugGo(nm) { const p = LPL.find(x => x.n === nm); if (!p) return; ensureFrom(); setPin('to', p.lat, p.lng); pin.toText = p.n; fitTo([[pin.from.lat, pin.from.lng], [p.lat, p.lng]]); render(); }
 function homeHtml() {
   const rc = recents();
   return `<div class="ttl"><h1>رايح فين؟</h1><div class="hint">الفيوم، مصر</div></div>
