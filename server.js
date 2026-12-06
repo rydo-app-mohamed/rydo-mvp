@@ -87,6 +87,22 @@ function notifyRide(ride, kind) {
   targets.forEach(u => pushToDriver(u, { title, body, rideId: ride.id, kind, tag: 'rydo-ride-' + ride.id, url: '/driver.html' }).catch(() => {}));
   return targets.length;
 }
+// Every request that nobody accepted is closed and stamped on the server, whether or not any app is open.
+function expireStaleRides() {
+  const now = Date.now(); let changed = 0;
+  for (const x of Object.values(db.rides || {})) {
+    if (x.status !== 'requested' || x.driverId) continue;
+    const limit = x.schedAt ? Math.max(x.schedAt + 15 * 60000, x.created + 10 * 60000) : x.created + 10 * 60000;
+    if (now <= limit) continue;
+    x.status = 'cancelled'; x.cancelledBy = 'system'; x.cancelReason = 'مفيش كابتن متاح'; x.cancelAt = now;
+    const d = dispatchFor(x.id); if (d && d.outcome === 'requested') { d.outcome = 'expired'; d.outcomeAt = now; }
+    clearEscalation(x.id); changed++;
+  }
+  if (changed) save();
+  return changed;
+}
+setInterval(() => { try { expireStaleRides(); } catch (e) { console.error('expire sweep failed:', e.message); } }, 30000);
+setTimeout(() => { try { expireStaleRides(); } catch (e) { console.error('expire sweep failed:', e.message); } }, 2000); // and once right after boot, for rides that aged out while the server was down
 const escTimers = {};
 function armEscalation(ride) {
   clearTimeout(escTimers[ride.id]);
@@ -298,13 +314,7 @@ const routes = {
     const u = auth(req); if (!u) return send(res, 401, {});
     // Captains stop seeing an unaccepted ride 10 minutes after it is created (15 after a scheduled time), so close it
     // instead of leaving the rider stuck on a ride nobody can accept.
-    const now = Date.now(); let changed = false;
-    for (const x of Object.values(db.rides)) {
-      if (x.status !== 'requested' || x.driverId) continue;
-      const limit = x.schedAt ? Math.max(x.schedAt + 15 * 60000, x.created + 10 * 60000) : x.created + 10 * 60000;
-      if (now > limit) { x.status = 'cancelled'; x.cancelledBy = 'system'; x.cancelReason = 'مفيش كابتن متاح'; x.cancelAt = now; changed = true; const dX = dispatchFor(x.id); if (dX && dX.outcome === 'requested') { dX.outcome = 'expired'; dX.outcomeAt = now; } }
-    }
-    if (changed) save();
+    expireStaleRides();
     const r = Object.values(db.rides).filter(x => (u.role === 'rider' ? x.riderId : x.driverId) === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(x.status)).pop();
     const counts = { car: onlineOfType('car'), moto: onlineOfType('moto') };
     send(res, 200, r ? { ...withDriver(r), online: counts, otherType: r.vehicleType === 'car' ? 'moto' : 'car', otherOnline: counts[r.vehicleType === 'car' ? 'moto' : 'car'] } : null);
