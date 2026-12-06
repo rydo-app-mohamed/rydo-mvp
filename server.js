@@ -51,7 +51,11 @@ function ensureVapid() {
   try { webpush.setVapidDetails('mailto:support@rydo.app', db.vapid.publicKey, db.vapid.privateKey); } catch (e) { console.log('push: vapid details failed', e.message); return null; }
   return db.vapid;
 }
-const onlineOfType = t => Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected && u.online && u.vehicleType === t && gateOk(u) && !paused(u)).length;
+const POLL_WINDOW = 90000; // a captain is reachable if his phone has a live push subscription or his app polled in the last 90s
+const liveSubs = u => ((db.push && db.push[u.id]) || []).length > 0;
+const polledRecently = u => (Date.now() - (u.seenAt || 0)) < POLL_WINDOW;
+const reachable = u => liveSubs(u) || polledRecently(u);
+const onlineOfType = t => Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected && u.online && u.vehicleType === t && gateOk(u) && !paused(u) && reachable(u)).length;
 const pushLog = [];
 function logPush(o) { pushLog.push({ at: Date.now(), ...o }); if (pushLog.length > 40) pushLog.shift(); }
 const clientLog = [];
@@ -81,7 +85,7 @@ async function pushToDriver(u, payload) {
 // Every captain who could take this ride gets a real notification: right type, approved, not paused, gate ok, has not declined it.
 function notifyRide(ride, kind) {
   if (!ride || ride.status !== 'requested') return 0;
-  const targets = Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected && u.vehicleType === ride.vehicleType && gateOk(u) && !paused(u) && !(ride.declined || []).includes(u.id) && ((db.push && db.push[u.id]) || []).length);
+  const targets = Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected && u.vehicleType === ride.vehicleType && gateOk(u) && !paused(u) && !(ride.declined || []).includes(u.id) && reachable(u));
   const title = kind === 'again' ? 'الرحلة لسه مستنية.. مفيش حد قبلها' : 'رحلة جديدة قريبة منك';
   const body = ride.fare + ' جنيه • ' + ride.km + ' كم' + (ride.toText ? ' • ' + ride.toText : '') + (ride.payment === 'vodafone' ? ' • فودافون كاش' : '');
   if (!targets.length) logPush({ ride: ride.id, kind, res: 'no-targets', online: onlineOfType(ride.vehicleType), subs: Object.values(db.users).filter(u => u.role === 'driver' && u.vehicleType === ride.vehicleType && ((db.push && db.push[u.id]) || []).length).map(u => ({ id: u.id, online: !!u.online, approved: !!u.approved, gate: gateOk(u), paused: paused(u), declined: (ride.declined || []).includes(u.id), subs: (db.push[u.id] || []).length })) });
@@ -94,8 +98,8 @@ function dropUnreachableOnline() {
   let changed = 0;
   for (const u of Object.values(db.users || {})) {
     if (u.role !== 'driver' || !u.online) continue;
-    if (((db.push && db.push[u.id]) || []).length) continue;
-    u.online = false; u.offlineReason = 'no-push'; changed++;
+    if (reachable(u)) continue;
+    u.online = false; u.offlineReason = 'unreachable'; changed++;
   }
   if (changed) save();
   return changed;
@@ -300,7 +304,7 @@ const routes = {
     }
     save(); send(res, 200, { token: u.token, user: pub(u), hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash) });
   },
-  'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, pub(u)); },
+  'GET /api/me': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); if (u.role === 'driver') u.seenAt = Date.now(); send(res, 200, pub(u)); },
   // the map worker loads the Arabic text plugin with importScripts, which the browser refuses cross-origin: serve our own copy
   'GET /api/rtl-text.js': async (req, res) => { try { if (!global.__rtlText) { const rr = await fetch('https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-rtl-text/v0.3.0/mapbox-gl-rtl-text.js', { signal: AbortSignal.timeout(15000) }); global.__rtlText = await rr.text(); } res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' }); return res.end(global.__rtlText); } catch (e) { console.log('rtl plugin serve failed', e.message); res.writeHead(502, { 'Content-Type': 'text/plain' }); return res.end(''); } },
   'GET /api/config': async (req, res) => send(res, 200, { testMode: process.env.AUTO_APPROVE === '1', mapboxToken: process.env.MAPBOX_TOKEN || '', minWallet: MIN_WALLET, minFirstTopup: MIN_FIRST_TOPUP }),
@@ -345,7 +349,7 @@ const routes = {
     send(res, 200, list);
   },
   'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); if (b.online && paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (b.online && !gateOk(u)) return send(res, 403, { error: gateMsg(u) });
-    if (b.online && !((db.push && db.push[u.id]) || []).length) return send(res, 403, { error: 'فعّل الإشعارات الأول: من غيرها الطلب بييجي وأنت مش شايفه، فمش هنسجلك أونلاين غير لما تسمح بيها.', needPush: true }); u.online = !!b.online; save();
+    u.online = !!b.online; u.seenAt = Date.now(); if (b.online && !liveSubs(u)) u.pollOnly = true; else if (b.online) u.pollOnly = false; save();
     if (u.online) Object.values(db.rides).filter(r => r.status === 'requested' && r.vehicleType === u.vehicleType && !(r.declined || []).includes(u.id)).forEach(r => notifyRide(r, 'new'));
     send(res, 200, pub(u)); },
   'POST /api/driver/location': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.loc = { lat: b.lat, lng: b.lng, t: Date.now() }; send(res, 200, { ok: true }); },
