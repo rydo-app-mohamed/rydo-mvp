@@ -1,6 +1,6 @@
 <!doctype html><html lang="ar" dir="rtl" class="dark"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - كابتن</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9"><style>#app{display:flex;flex-direction:column}#app>#notices{order:1}#app>main{order:2}#app>#map{order:3;height:46vh}.card{box-sizing:border-box}#statusbar{position:relative;z-index:1}#statusbar button{margin-top:0}main>.card{position:relative}#app>main{padding-bottom:96px}body.riding #app>#map{order:0;height:56vh}body.riding #app>main{order:2;padding-top:6px}.capico{background:none;border:0}.caparr{width:34px;height:34px;line-height:34px;text-align:center;font-size:26px;color:#6fe0b0;text-shadow:0 0 6px #000,0 0 3px #000;transform-origin:50% 50%;transition:transform .4s linear}@media (max-height:700px){body.riding #app>#map{height:36vh}}</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9"><style>#app{display:flex;flex-direction:column}#app>#notices{order:1}#app>main{order:2}#app>#map{order:3;height:46vh}.card{box-sizing:border-box}#statusbar{position:relative;z-index:1}#statusbar button{margin-top:0}main>.card{position:relative}#app>main{padding-bottom:96px}body.riding #app>#map{order:0;height:56vh}body.riding #app>main{order:2;padding-top:6px}.capico{background:none;border:0}.caparr{width:34px;height:34px;line-height:34px;text-align:center;font-size:31px;color:#6fe0b0;text-shadow:0 0 6px #000,0 0 3px #000;transform-origin:50% 50%;transition:transform .4s linear}@media (max-height:700px){body.riding #app>#map{height:36vh}}</style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <body class="dark"><header><span>رايدو - كابتن</span><span id="who"></span></header>
 <div id="login" hidden><main style="min-height:100vh"><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p>
@@ -45,7 +45,7 @@ const topupBtn = m => (m && m.topupPending) ? '<button class="light" disabled st
 let map, me, cur = null, myMk = null, rideMk = [], pos = null, docs = {}, color = 'أبيض', vtype = 'car';
 let MBTOK = '', routeLine = null, curSteps = [];
 let myHeading = null, lastPan = 0, lastRoutePos = null, lastRouteAt = 0, targetKey = '';
-let voiceOn = false, arVoice = null, voiceWarn = false, saidStep = -1, saidRemind = -1;
+let voiceOn = false, arVoice = null, voiceWarn = false, saidStep = -1, saidRemind = -1, lastEta = null;
 const COLORS = ['أبيض', 'أسود', 'فضي', 'أحمر', 'أزرق', 'أخضر'];
 function drawColors() { $('#colors').innerHTML = COLORS.map(c => `<div class="chip ${c === color ? 'on' : ''}" onclick="color='${c}';drawColors();sv()">${c}</div>`).join(''); sv(); }
 function setVt(t) { vtype = t; $('#vt_car').className = 'chip' + (t === 'car' ? ' on' : ''); $('#vt_moto').className = 'chip' + (t === 'moto' ? ' on' : ''); sv(); }
@@ -134,7 +134,7 @@ async function maybeRecalcRoute() {
   lastRouteAt = now; lastRoutePos = { lat: pos.lat, lng: pos.lng };
   const toRider = cur.status === 'accepted' || cur.status === 'arrived';
   const eta = await rideRoute(toRider ? cur.from : cur.to, true);
-  if (eta) { const b = document.getElementById('etabadge'); if (b) b.textContent = `${eta.km} كم • ~${eta.min} دقيقة`; }
+  if (eta) { lastEta = eta; const b = document.getElementById('etabadge'); if (b) b.textContent = `${eta.km} كم • ~${eta.min} دقيقة`; }
   voiceTick();
 }
 function arNum(n) { return String(Math.max(0, Math.round(n))).replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[d]); }
@@ -198,7 +198,7 @@ async function poll() {
   if (me && me.online && ('Notification' in window) && Notification.permission === 'denied') { try { await api('/api/driver/online', 'POST', { online: false }); me.online = false; } catch { } }
   ['req', 'earn', 'wal', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
   const showMap = tab === 'req' && !!cur;
-  if (!cur) { document.body.classList.remove('riding'); curSteps = []; saidStep = -1; saidRemind = -1; if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch { } } if (routeLine) { try { map.removeLayer(routeLine); } catch { } routeLine = null; } }
+  if (!cur) { document.body.classList.remove('riding'); curSteps = []; lastEta = null; saidStep = -1; saidRemind = -1; if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch { } } if (routeLine) { try { map.removeLayer(routeLine); } catch { } routeLine = null; } }
   $('#map').style.display = showMap ? 'block' : 'none';
   if (showMap) setTimeout(() => { try { map.invalidateSize(); } catch { } }, 250);
   rideMk.forEach(m => map.removeLayer(m)); rideMk = [];
@@ -304,8 +304,11 @@ async function renderRideScreen(p) {
   const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'أنهي الرحلة'] }[cur.status];
   const head = cur.status === 'accepted' ? 'في الطريق للراكب' : cur.status === 'arrived' ? 'وصلت للراكب' : cur.status === 'started' ? 'في الطريق للوجهة' : (ST[cur.status] || 'رحلة شغالة');
   if (!chatDraft) { try { chatDraft = localStorage.getItem('rydo_chat_' + cur.id) || ''; } catch { } }
-  if (targetKey !== cur.id + ':' + cur.status) { targetKey = cur.id + ':' + cur.status; saidStep = -1; saidRemind = -1; }
-  const eta = await rideRoute(target);
+  const key = cur.id + ':' + cur.status;
+  const first = targetKey !== key;
+  if (first) { targetKey = key; saidStep = -1; saidRemind = -1; lastEta = null; lastRouteAt = 0; lastRoutePos = null; }
+  let eta = lastEta;
+  if (!eta) { eta = await rideRoute(target, !first); lastEta = eta; }
   const gUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
   const etaTxt = eta ? `<span class="badge" id="etabadge" style="background:#256a50;color:#fff">${eta.km} كم • ~${eta.min} دقيقة</span>` : '';
   p.innerHTML = `<div class="card" id="navcard" style="border:2px solid #2f7d5f">
