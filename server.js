@@ -190,7 +190,7 @@ const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h)); };
-const MIN_FARE = { car: 10, moto: 7 }; // owner (2026-12-06): minimum fare = one full kilometre, car 10 EGP, moto 7 EGP; nothing else about pricing changes
+const MIN_FARE = { car: 25, moto: 20 }; // owner (2026-12-06): minimum fare: car 25 EGP, moto 20 EGP; nothing else about pricing changes
 const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return Math.max(Math.round(p.perKm * d), MIN_FARE[t] || MIN_FARE.car); };
 const ROAD_FACTOR = 1.3, rcache = new Map();
 // Real driving distance from Mapbox Directions (free tier); falls back to straight line x ROAD_FACTOR if it fails.
