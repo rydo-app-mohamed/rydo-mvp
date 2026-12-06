@@ -41,6 +41,22 @@ function setPin(k, lat, lng) { pin[k] = { lat, lng }; if (mk[k]) mk[k].setLatLng
 fetch('/api/config').then(r=>r.json()).then(j=>{}).catch(()=>{});
 async function notices() { try { const n = await api('/api/notices'); $('#notices').innerHTML = n.map(x => `<div class="notice" style="margin:8px 14px">📢 ${x.text}</div>`).join(''); } catch { } }
 function setTab(t) { tab = t; if (t === 'trips') loadHist(); render(); }
+// rider photo: picked from the device, squared and shrunk to 512px here so we never upload megabytes
+function pickRiderPhoto() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    try { await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; }); } catch { URL.revokeObjectURL(url); return alert('مش قادرين نقرا الصورة، اختار صورة تانية'); }
+    const side = Math.min(img.width, img.height), o = 512;
+    const c = document.createElement('canvas'); c.width = o; c.height = o;
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, o, o);
+    URL.revokeObjectURL(url);
+    try { me = await api('/api/me/photo', 'POST', { photo: c.toDataURL('image/jpeg', 0.8) }); render(); }
+    catch (e) { alert(e.message || 'مش قادرين نرفع الصورة دلوقتي'); }
+  };
+  inp.click();
+}
 async function loadHist() { try { hist = await api('/api/rides/history'); } catch { } render(); }
 let caps = null;
 async function poll() { try { cur = await api('/api/rides/current'); } catch (e) { if (e.status === 401) { localStorage.removeItem(TK); location.reload(); return; } } try { caps = cur && cur.online ? cur.online : await api('/api/captains/online'); } catch { } if (cur) last = cur; else if (last && !['completed', 'cancelled'].includes(last.status)) { try { const h = await api('/api/rides/history'); last = h.find(x => x.id === last.id) || last; } catch { } } render(); }
@@ -51,7 +67,7 @@ async function render() {
   const p = diffPanel($('#panel'));
   if (tab === 'trips') return p.innerHTML = '<h2>رحلاتي</h2>' + (hist.length ? hist.map(x => `<div class="card"><b>${x.status === 'completed' ? 'خلصت' : 'اتلغت'}</b> <span class="badge">${VTN[x.vehicleType]}</span> <br>${x.km} كم - ${x.fare} جنيه ${x.payment === 'vodafone' ? '(فودافون كاش)' : '(كاش)'}${x.discount ? '<br>خصم ولاء 10٪: ' + x.discount + ' جنيه' : ''}${x.rating ? '<br>تقييمك: ' + '★'.repeat(x.rating) : ''}<div class="hint">${new Date(x.created).toLocaleString('ar-EG-u-nu-latn')}</div>${x.status === 'completed' ? `<details><summary>الإيصال</summary><div class="kv"><span>رقم الرحلة</span><b>${x.id}</b></div><div class="kv"><span>الأجرة قبل الخصم</span><b>${x.fareBefore || x.fare} جنيه</b></div>${x.discount ? `<div class="kv"><span>خصم ولاء 10٪</span><b>-${x.discount} جنيه</b></div>` : ''}<div class="kv"><span>الإجمالي</span><b>${x.fare} جنيه</b></div><div class="kv"><span>الدفع</span><b>${x.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'}</b></div>${x.driver ? `<div class="kv"><span>الكابتن</span><b>${x.driver.name}</b></div><div class="kv"><span>العربية</span><b>${x.driver.car} ${x.driver.plate}</b></div>` : ''}</details>` : ''}</div>`).join('') : '<div class="card">مفيش رحلات لسه.</div>');
   if (tab === 'offers') return p.innerHTML = `<h2>العروض</h2><div class="card"><b>خصم الولاء</b><br>كل 5 رحلات مكتملة تاخد خصم 10٪ على الرحلة اللي بعدها، بيتطبق لوحده من غير كود.${me.loyaltyAvailable ? '<br><b style="color:#8fd6b4">الخصم جاهز دلوقتي ✓</b>' : '<br><span class="hint">رحلاتك المكتملة: ' + (me.completedRides % 5) + ' من 5</span>'}</div><div class="card"><b>ادعو صاحبك</b><br>كود دعوتك: <b>${me.id.slice(0, 6).toUpperCase()}</b><br><span class="hint">(عرض شكلي: مفيش تتبع للمكافأة لسه)</span><button class="light" onclick="navigator.share?navigator.share({text:'جرب رايدو، توصيلة الفيوم! كود الدعوة ${me.id.slice(0, 6).toUpperCase()} - ${location.origin}'}):alert('الكود: ${me.id.slice(0, 6).toUpperCase()}')">شارك الكود</button></div>`;
-  if (tab === 'me') return p.innerHTML = `<h2>حسابي</h2><div class="card"><b>باسورد الحساب</b><p class="hint">تدخل برقم موبايلك والباسورد، من غير كود ولا رسالة.</p><button onclick="openSetPass()">${me.hasPass ? 'غيّر الباسورد' : 'اعمل باسورد'}</button></div><p class="hint"><a href="terms.html">الشروط والأحكام</a> | <a href="privacy.html">سياسة الخصوصية</a> | دعم: فيسبوك Rydo.Official</p><div class="card"><div class="kv"><span>الاسم</span><b>${me.name}</b></div><div class="kv"><span>الموبايل</span><b>${me.phone}</b></div></div><div class="card"><b>شكوى أو ملاحظة</b><textarea id="cm" rows="3" placeholder="اكتب هنا"></textarea><button onclick="complain()">ابعت</button></div><button class="sec" onclick="logout()">تسجيل خروج</button>`;
+  if (tab === 'me') return p.innerHTML = `<h2>حسابي</h2><div class="card" onclick="pickRiderPhoto()" style="display:flex;align-items:center;gap:12px;cursor:pointer">${avatarHtml(me, 72)}<div><b>صورتك</b><div class="hint">اضغط تختار صورة من جهازك</div></div></div><div class="card"><b>باسورد الحساب</b><p class="hint">تدخل برقم موبايلك والباسورد، من غير كود ولا رسالة.</p><button onclick="openSetPass()">${me.hasPass ? 'غيّر الباسورد' : 'اعمل باسورد'}</button></div><p class="hint"><a href="terms.html">الشروط والأحكام</a> | <a href="privacy.html">سياسة الخصوصية</a> | دعم: فيسبوك Rydo.Official</p><div class="card"><div class="kv"><span>الاسم</span><b>${me.name}</b></div><div class="kv"><span>الموبايل</span><b>${me.phone}</b></div></div><div class="card"><b>شكوى أو ملاحظة</b><textarea id="cm" rows="3" placeholder="اكتب هنا"></textarea><button onclick="complain()">ابعت</button></div><button class="sec" onclick="logout()">تسجيل خروج</button>`;
   // home
   if (cur) {
     const schedSoon = !!(cur.schedAt && cur.status === 'requested' && Date.now() < cur.schedAt - 30 * 60000);
