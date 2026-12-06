@@ -26,7 +26,27 @@ async function api(p, method = 'GET', data, retried) {
 }
 const FAYOUM = [29.3084, 30.8428];
 let MBX = ''; const cfgP = fetch('/api/config').then(r => r.json()).then(j => { MBX = j.mapboxToken || ''; return j; }).catch(() => ({}));
-function mkMap(id) { const m = L.map(id).setView(FAYOUM, 13); const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(m); cfgP.then(() => { if (MBX) { m.removeLayer(osm); L.tileLayer('https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=' + MBX, { tileSize: 512, zoomOffset: -1, maxZoom: 19, attribution: '© Mapbox © OpenStreetMap' }).addTo(m); } }); return m; }
+// Arabic place labels from the bundled places.json, drawn as text on the map (no pins).
+function placeLabels(m) {
+  if (!document.getElementById('plblcss')) { const st = document.createElement('style'); st.id = 'plblcss'; st.textContent = '.plbl{background:none;border:0}.plbl span{font-family:Cairo,sans-serif;font-weight:700;color:#2b2f33;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 4px #fff;white-space:nowrap;display:inline-block;transform-origin:center center;pointer-events:none}.plbl-city span{font-size:15px;font-weight:900}.plbl-town span,.plbl-markaz span{font-size:13px;font-weight:800}.plbl-village span,.plbl-hamlet span{font-size:11px}.plbl-neighbourhood span,.plbl-place span{font-size:11px;color:#4a5056}.plbl-street span{font-size:10px;color:#5a6169;font-weight:600}'; document.head.appendChild(st); }
+  const g = L.layerGroup().addTo(m); let data = null, timer = null;
+  const Z = { city: 8, town: 10, markaz: 10, village: 11, hamlet: 13, neighbourhood: 13, place: 13, street: 15 };
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  function draw() {
+    if (!data) return;
+    const z = m.getZoom(), b = m.getBounds().pad(0.12); g.clearLayers(); let n = 0;
+    for (let i = 0; i < data.length && n < 150; i++) {
+      const p = data[i]; const need = Z[p.k] == null ? 14 : Z[p.k];
+      if (z < need || !b.contains([p.lat, p.lng])) continue;
+      const rot = p.k === 'street' ? ' translate(-50%,-50%) rotate(' + (p.b || 0) + 'deg)' : ' translate(-50%,-50%)';
+      L.marker([p.lat, p.lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'plbl plbl-' + p.k, html: '<span style="transform:' + rot + '">' + esc(p.n) + '</span>', iconSize: [1, 1], iconAnchor: [0, 0] }) }).addTo(g);
+      n++;
+    }
+  }
+  fetch('places.json').then(r => r.json()).then(a => { data = a; draw(); }).catch(() => { });
+  m.on('moveend zoomend', () => { clearTimeout(timer); timer = setTimeout(draw, 140); });
+}
+function mkMap(id) { const m = L.map(id).setView(FAYOUM, 13); const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(m); cfgP.then(() => { if (MBX) { m.removeLayer(osm); L.tileLayer('https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=' + MBX, { tileSize: 512, zoomOffset: -1, maxZoom: 19, attribution: '© Mapbox © OpenStreetMap' }).addTo(m); } }); placeLabels(m); return m; }
 async function signup(extra) {
   const name = $('#name').value.trim(), phone = $('#phone').value.trim();
   const pass = ($('#pass') || {}).value || '', pass2 = ($('#pass2') || {}).value || '';
