@@ -1,5 +1,5 @@
 // Rydo service worker: makes the app installable and keeps the shell usable when the network drops.
-const CACHE = 'rydo-v6'; // bumped 2026-12-06 so a new deploy always drops the old cached build
+const CACHE = 'rydo-v7'; // bumped 2026-12-06 so a new deploy always drops the old cached build
 const SHELL = ['/index.html', '/rider.html', '/driver.html', '/terms.html', '/privacy.html', '/offline.html',
   '/shared.css', '/common.js', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-180.png', '/favicon.png'];
@@ -62,11 +62,17 @@ self.addEventListener('push', e => {
     dir: 'rtl', lang: 'ar',
     data: { url: d.url || '/driver.html', rideId: d.rideId || '', kind: d.kind || '' }
   };
-  e.waitUntil(Promise.all([
-    self.registration.showNotification(title, opts),
-    // a small receipt kept in the cache so the app can show the captain (or the admin) that pushes are really arriving
-    caches.open('rydo-push-log').then(c => c.put('/push-' + Date.now(), new Response(JSON.stringify({ at: Date.now(), kind: d.kind || '', rideId: d.rideId || '', title })))).catch(() => {})
-  ]));
+  // The receipt records whether the phone's own notification system accepted the notification, so a captain who sees
+  // nothing can tell us whether the push never arrived or the phone refused to display it.
+  e.waitUntil((async () => {
+    let res = 'shown', err = '';
+    try { await self.registration.showNotification(title, opts); }
+    catch (x) { res = 'refused'; err = String((x && x.message) || x).slice(0, 120); }
+    try {
+      const c = await caches.open('rydo-push-log');
+      await c.put('/push-' + Date.now(), new Response(JSON.stringify({ at: Date.now(), kind: d.kind || '', rideId: d.rideId || '', title, res, err })));
+    } catch (x) {}
+  })());
 });
 
 self.addEventListener('notificationclick', e => {
