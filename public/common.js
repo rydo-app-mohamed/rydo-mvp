@@ -68,7 +68,7 @@ function placeLabels(m) {
 let glP = null;
 function glReady() {
   if (glP) return glP;
-  const ld = s => new Promise((res, rej) => { const e = document.createElement('script'); e.src = s; e.async = true; e.onload = res; e.onerror = () => rej(new Error('cdn')); document.head.appendChild(e); });
+  const ld = s => new Promise((res, rej) => { const e = document.createElement('script'); e.src = s; e.async = true; e.crossOrigin = 'anonymous'; e.onload = res; e.onerror = () => rej(new Error('cdn')); document.head.appendChild(e); });
   glP = ld('https://unpkg.com/mapbox-gl@3.7.0/dist/mapbox-gl.js')
     .then(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://unpkg.com/mapbox-gl@3.7.0/dist/mapbox-gl.css'; document.head.appendChild(l); return ld('https://unpkg.com/mapbox-gl-leaflet@0.0.16/leaflet-mapbox-gl.js'); })
     .then(() => { try { mapboxgl.accessToken = MBX; mapboxgl.setRTLTextPlugin('https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-rtl-text/v0.3.0/mapbox-gl-rtl-text.js', true); } catch (e) { } return true; });
@@ -88,9 +88,10 @@ function mkMap(id) {
     if (!MBX) return release();
     glReady().then(() => {
       try {
+        let glLoaded = false;
         const layer = L.mapboxGL({ accessToken: MBX, style: 'mapbox://styles/mapbox/streets-v12', language: 'ar' }).addTo(m);
-        try { layer.getMapboxMap().on('load', release); } catch (e) { }
-        setTimeout(release, 4000);
+        try { layer.getMapboxMap().on('load', () => { glLoaded = true; release(); }); } catch (e) { }
+        setTimeout(() => { if (!glLoaded) { try { fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ u: location.pathname, e: { m: 'glload timeout 4s', f: 'common.js', l: 0, s: '' } }) }).catch(() => { }); } catch (e) { } release(); } }, 4000);
         m.removeLayer(osm);
         if (m.attributionControl) m.attributionControl.addAttribution('© Mapbox © OpenStreetMap');
       } catch (e) { release(); }
