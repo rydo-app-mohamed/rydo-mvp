@@ -71,7 +71,7 @@ function glReady() {
   const ld = s => new Promise((res, rej) => { const e = document.createElement('script'); e.src = s; e.async = true; e.crossOrigin = 'anonymous'; e.onload = res; e.onerror = () => rej(new Error('cdn')); document.head.appendChild(e); });
   glP = ld('https://unpkg.com/mapbox-gl@3.7.0/dist/mapbox-gl.js')
     .then(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://unpkg.com/mapbox-gl@3.7.0/dist/mapbox-gl.css'; document.head.appendChild(l); return ld('https://unpkg.com/mapbox-gl-leaflet@0.0.16/leaflet-mapbox-gl.js'); })
-    .then(() => { try { mapboxgl.accessToken = MBX; mapboxgl.setRTLTextPlugin('https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-rtl-text/v0.3.0/mapbox-gl-rtl-text.js', true); } catch (e) { } return true; });
+    .then(() => { try { mapboxgl.accessToken = MBX; mapboxgl.setRTLTextPlugin('/rtl-text.js', true); } catch (e) { } return true; });
   glP.catch(() => { glP = null; });
   return glP;
 }
@@ -82,7 +82,7 @@ function mkMap(id) {
   let glOn = false;
   const set0 = m.setView.bind(m), pan0 = m.panBy.bind(m);
   m.setView = function (c, z, o) { try { return set0(c, z, o); } catch (e) { try { return set0(c, z, { animate: false }); } catch (e2) { return m; } } };
-  m.panBy = function (xy, o) { if (!glOn) { try { return set0(m.getCenter(), m.getZoom(), { animate: false }); } catch (e) { return m; } } try { return pan0(xy, o); } catch (e) { try { return set0(m.getCenter(), m.getZoom(), { animate: false }); } catch (e2) { return m; } } };
+  m.panBy = function (xy, o) { if (!glOn) { try { return pan0(xy, { animate: false }); } catch (e) { try { return set0(m.getCenter(), m.getZoom(), { animate: false }); } catch (e2) { return m; } } } try { return pan0(xy, o); } catch (e) { try { return set0(m.getCenter(), m.getZoom(), { animate: false }); } catch (e2) { return m; } } };
   const release = () => { glOn = true; };
   cfgP.then(() => {
     if (!MBX) return release();
