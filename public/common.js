@@ -154,7 +154,7 @@ function satButton(m) {
 // the app's old name must never appear on the map: drop any basemap label that still carries it (the source is an OSM POI that Mapbox inherits)
 function hideOldBrand(gm) {
   try {
-    const bad = ['sawaky', 'sawaki', 'sawak', 'سواكي', 'سواكى', 'سواقي'];
+    const bad = ['sawaky', 'sawaki', 'sawak', 'سواكي', 'سواكى'];
     const keep = ['all'];
     bad.forEach(b => {
       keep.push(['!', ['in', b, ['downcase', ['coalesce', ['get', 'name'], '']]]]);
