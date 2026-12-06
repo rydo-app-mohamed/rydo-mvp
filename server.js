@@ -181,7 +181,7 @@ const COMMISSION = 0.15, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 
 // Once the 5th free ride is done, only real topped-up money counts toward the gate.
 const paidBalance = u => r05((u.wallet || 0) - (u.trialCredit || 0));
 const gateOk = u => (u.freeRides || 0) > 0 ? (u.wallet || 0) >= MIN_WALLET : paidBalance(u) >= MIN_WALLET;
-const GATE_MSG = 'لازم تشحن محفظتك (٢٠ جنيه على الأقل) قبل ما تستقبل طلبات';
+const GATE_MSG = 'لازم تشحن محفظتك (20 جنيه على الأقل) قبل ما تستقبل طلبات';
 const GATE_MSG_TRIAL_DONE = 'خلصت رحلاتك المجانية، اشحن محفظتك علشان تستقبل طلبات';
 const gateMsg = u => (u.freeRides || 0) > 0 ? GATE_MSG : GATE_MSG_TRIAL_DONE;
 const OTP_CODE = process.env.OTP_CODE || '1234'; // SIMULATED code for the free test. Real SMS needs a provider.
@@ -254,8 +254,8 @@ const routes = {
     if (!u) return send(res, 404, { error: 'مفيش حساب بالرقم ده' });
     if (u.pass && u.pass.set) return send(res, 409, { error: 'الحساب ده عنده باسورد بالفعل. لو نسيته اطلب رابط باسورد من الإدارة.' });
     const pass = String(b.pass || '').trim();
-    if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' });
-    if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' });
+    if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم 6 حروف على الأقل' });
+    if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من 64 حرف' });
     const salt = crypto.randomBytes(16).toString('hex');
     u.pass = { set: true, salt, hash: pbk(pass, salt), at: Date.now() }; save();
     return send(res, 200, { token: u.token, user: pub(u), hasPass: true });
@@ -263,8 +263,8 @@ const routes = {
   'POST /api/pass/set-self': async (req, res) => { // choose a passcode while signed in (first time, or changing it)
     const u = auth(req); if (!u) return send(res, 401, {});
     const b = await body(req); const pass = String(b.pass || '').trim();
-    if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' });
-    if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' });
+    if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم 6 حروف على الأقل' });
+    if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من 64 حرف' });
     const salt = crypto.randomBytes(16).toString('hex');
     u.pass = { set: true, salt, hash: pbk(pass, salt), at: Date.now() }; save();
     return send(res, 200, { ok: true });
@@ -276,7 +276,7 @@ const routes = {
     if (!b.phone || !b.name || !['rider', 'driver'].includes(b.role)) return send(res, 400, { error: 'بيانات ناقصة' });
     if (!/^01\d{9}$/.test(b.phone)) return send(res, 400, { error: 'رقم الموبايل غير صحيح' });
     const newPass = String(b.pass || '').trim();
-    if (!b.resume) { if (newPass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' }); if (newPass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' }); }
+    if (!b.resume) { if (newPass.length < 6) return send(res, 400, { error: 'الباسورد لازم 6 حروف على الأقل' }); if (newPass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من 64 حرف' }); }
     let u = Object.values(db.users).find(x => x.phone === b.phone && x.role === b.role);
     if (b.resume && !u) return send(res, 401, {});
     if (u && !b.resume) return send(res, 409, { error: 'الرقم ده مسجل بالفعل. ادخل برقمك والباسورد.' });
@@ -312,7 +312,7 @@ const routes = {
     const d = Math.max(MIN_KM, (await roadKm(b.from, to)).km);
     const base = fare(d, vtype), loy = loyaltyReady(u);
     const f = loy ? loyFare(base, vtype) : base, discount = base - f, coupon = '';
-    let schedAt = 0; if (b.schedAt) { schedAt = Number(b.schedAt); if (!(schedAt >= Date.now() + 14 * 60000 && schedAt <= Date.now() + 7 * 86400e3)) return send(res, 400, { error: 'ميعاد الرحلة لازم يكون بعد ربع ساعة على الأقل وفي خلال ٧ أيام' }); }
+    let schedAt = 0; if (b.schedAt) { schedAt = Number(b.schedAt); if (!(schedAt >= Date.now() + 14 * 60000 && schedAt <= Date.now() + 7 * 86400e3)) return send(res, 400, { error: 'ميعاد الرحلة لازم يكون بعد ربع ساعة على الأقل وفي خلال 7 أيام' }); }
     const pm = b.payment === 'vodafone' ? 'vodafone' : 'cash';
     const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), vehicleType: vtype, fareBefore: base, discount, loyalty: loy, fare: f, payment: pm, status: 'requested', schedAt, share: id() + id(), driverId: null, created: Date.now() };
     if (loy) u.loyaltyRedeemed = (u.loyaltyRedeemed || 0) + 1;
@@ -424,8 +424,8 @@ const routes = {
     const b = await body(req); const t = String(b.t || ''); const pass = String(b.pass || '').trim();
     const rec = t && db.adminLinks && db.adminLinks[sha(t)];
     if (!rec || !(rec.exp > Date.now()) || rec.kind !== 'pass') return send(res, 403, { error: 'الرابط انتهى أو اتستخدم قبل كده' });
-    if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' });
-    if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' });
+    if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم 6 حروف على الأقل' });
+    if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من 64 حرف' });
     const salt = crypto.randomBytes(16).toString('hex');
     db.adminPass = { set: true, salt, hash: pbk(pass, salt), at: Date.now() };
     delete db.adminLinks[sha(t)]; save();
@@ -465,7 +465,7 @@ async function action(req, res, url) {
         r.commission = free ? 0 : r05(r.fare * COMMISSION); r.net = +(r.fare - r.commission).toFixed(2);
         u.wallet = r05((u.wallet || 0) - r.commission);
         const fromTrial = Math.min(u.trialCredit || 0, r.commission); u.trialCredit = r05((u.trialCredit || 0) - fromTrial);
-        (u.tx = u.tx || []).push({ t: Date.now(), amount: -r.commission, note: free ? 'رحلة بدون عمولة (عرض الكابتن الجديد)' : 'عمولة رايدو ١٥٪' }); }
+        (u.tx = u.tx || []).push({ t: Date.now(), amount: -r.commission, note: free ? 'رحلة بدون عمولة (عرض الكابتن الجديد)' : 'عمولة رايدو 15٪' }); }
       else return send(res, 409, { error: 'حالة غير صالحة' });
     }
     save(); return send(res, 200, withDriver(r));
@@ -495,7 +495,7 @@ async function action(req, res, url) {
     if (m[1] === 'drivers' && m[2] && m[3] === 'del') { const d = db.users[m[2]]; if (!d || d.role !== 'driver') return send(res, 404, {}); if (Object.values(db.rides).some(r => r.driverId === m[2] && ['accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'الكابتن في رحلة شغالة، اقفل الرحلات الأول' }); delete db.users[m[2]]; delete db.docs[m[2]]; Object.values(db.rides).forEach(r => { if (r.driverId === m[2]) { r.driverId = null; } }); db.complaints = (db.complaints || []).filter(c => c.userId !== m[2]); save(); return send(res, 200, { ok: true, removed: m[2] }); }
     if (m[1] === 'rides' && m[2] && m[3] === 'del') { const r = db.rides[m[2]]; if (!r) return send(res, 404, {}); if (['accepted', 'arrived', 'started'].includes(r.status)) return send(res, 409, { error: 'الرحلة شغالة، اقفلها الأول' }); delete db.rides[m[2]]; save(); return send(res, 200, { ok: true, removed: m[2] }); }
     if (m[1] === 'users' && m[2] && m[3] === 'del') { const u = db.users[m[2]]; if (!u) return send(res, 404, {}); if (Object.values(db.rides).some(r => (r.riderId === m[2] || r.driverId === m[2]) && ['accepted', 'arrived', 'started'].includes(r.status))) return send(res, 409, { error: 'الحساب في رحلة شغالة، اقفل الرحلات الأول' }); delete db.users[m[2]]; if (db.docs) delete db.docs[m[2]]; save(); return send(res, 200, { ok: true }); }
-    if (m[1] === 'drivers' && m[2] && m[3] === 'credit') { const d = db.users[m[2]]; const amt = +b.amount; if (!d || !(amt > 0 && amt <= 5000)) return send(res, 400, {}); const topped = (d.tx || []).some(x => x.amount > 0); if (!topped && amt < MIN_FIRST_TOPUP) return send(res, 400, { error: 'أول شحن للكابتن لازم يكون ١٠٠ جنيه على الأقل' }); d.wallet = r05((d.wallet || 0) + amt); (d.tx = d.tx || []).push({ t: Date.now(), amount: r05(amt), note: 'شحن من الإدارة (تجريبي)' }); (db.complaints || []).filter(c => c.userId === d.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')).forEach(c => { c.status = 'resolved'; c.resolvedAt = Date.now(); }); save(); return send(res, 200, pub(d)); }
+    if (m[1] === 'drivers' && m[2] && m[3] === 'credit') { const d = db.users[m[2]]; const amt = +b.amount; if (!d || !(amt > 0 && amt <= 5000)) return send(res, 400, {}); const topped = (d.tx || []).some(x => x.amount > 0); if (!topped && amt < MIN_FIRST_TOPUP) return send(res, 400, { error: 'أول شحن للكابتن لازم يكون 100 جنيه على الأقل' }); d.wallet = r05((d.wallet || 0) + amt); (d.tx = d.tx || []).push({ t: Date.now(), amount: r05(amt), note: 'شحن من الإدارة (تجريبي)' }); (db.complaints || []).filter(c => c.userId === d.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')).forEach(c => { c.status = 'resolved'; c.resolvedAt = Date.now(); }); save(); return send(res, 200, pub(d)); }
   }
   if ((m = url.match(/^\/api\/admin\/docs\/(\w+)$/)) && req.method === 'GET') {
     if (!keyOk(req)) return send(res, 401, {});
@@ -534,7 +534,7 @@ async function userPassPage(req, res) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   const head = '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - باسورد</title><link rel="icon" href="/favicon.png"><meta name="theme-color" content="#2b2f33"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/shared.css?v=9"><header><span>رايدو</span></header><main style="max-width:460px;margin:0 auto">';
   if (!live) return res.end(head + '<h1>الرابط انتهى</h1><p class="sub">الرابط ده اتستخدم قبل كده أو خلص وقته. اطلب من الإدارة رابط جديد.</p></main></body></html>');
-  res.end(head + '<h1 style="font-size:24px">اختار باسورد ليك</h1><p class="sub">بعد كده هتدخل برقم موبايلك والباسورد ده من أي موبايل، من غير كود ولا رسالة.</p><div id="form"><label>الباسورد الجديد</label><input id="p1" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="٦ حروف على الأقل"><label>اكتبه تاني</label><input id="p2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="نفس الباسورد"><button onclick="save()">احفظ الباسورد</button><div id="m" class="hint"></div></div><script>const T=' + JSON.stringify(t) + ';async function save(){const a=document.getElementById("p1").value.trim(),b=document.getElementById("p2").value.trim(),m=document.getElementById("m");if(a.length<6)return m.textContent="الباسورد لازم ٦ حروف على الأقل";if(a!==b)return m.textContent="الباسوردين مش زي بعض";const r=await fetch("/pass-set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({t:T,pass:a})});const j=await r.json().catch(()=>({}));if(!r.ok)return m.textContent=j.error||"حصلت مشكلة";try{localStorage.setItem("rydo_token_"+j.role,j.token);}catch(e){}m.textContent="تم ✓";location.replace(j.role==="driver"?"/driver.html":"/rider.html");}<\/script></main></body></html>');
+  res.end(head + '<h1 style="font-size:24px">اختار باسورد ليك</h1><p class="sub">بعد كده هتدخل برقم موبايلك والباسورد ده من أي موبايل، من غير كود ولا رسالة.</p><div id="form"><label>الباسورد الجديد</label><input id="p1" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="6 حروف على الأقل"><label>اكتبه تاني</label><input id="p2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="نفس الباسورد"><button onclick="save()">احفظ الباسورد</button><div id="m" class="hint"></div></div><script>const T=' + JSON.stringify(t) + ';async function save(){const a=document.getElementById("p1").value.trim(),b=document.getElementById("p2").value.trim(),m=document.getElementById("m");if(a.length<6)return m.textContent="الباسورد لازم 6 حروف على الأقل";if(a!==b)return m.textContent="الباسوردين مش زي بعض";const r=await fetch("/pass-set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({t:T,pass:a})});const j=await r.json().catch(()=>({}));if(!r.ok)return m.textContent=j.error||"حصلت مشكلة";try{localStorage.setItem("rydo_token_"+j.role,j.token);}catch(e){}m.textContent="تم ✓";location.replace(j.role==="driver"?"/driver.html":"/rider.html");}<\/script></main></body></html>');
 }
 
 // one-time captain login link: GET only shows a button (a WhatsApp preview must not burn it), the POST behind it signs the captain in
@@ -556,8 +556,8 @@ const app = http.createServer(async (req, res) => {
         const b = await body(req); const tt = String(b.t || ''), pass = String(b.pass || '').trim();
         const rec = tt && db.loginLinks && db.loginLinks[sha(tt)];
         if (!rec || !(rec.exp > Date.now()) || rec.kind !== 'userpass') return send(res, 410, { error: 'الرابط انتهى أو اتستخدم قبل كده' });
-        if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم ٦ حروف على الأقل' });
-        if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من ٦٤ حرف' });
+        if (pass.length < 6) return send(res, 400, { error: 'الباسورد لازم 6 حروف على الأقل' });
+        if (pass.length > 64) return send(res, 400, { error: 'الباسورد طويل أوي، خليه أقل من 64 حرف' });
         const u = db.users[rec.uid]; if (!u) { delete db.loginLinks[sha(tt)]; save(); return send(res, 404, { error: 'الحساب مش موجود' }); }
         const salt = crypto.randomBytes(16).toString('hex');
         u.pass = { set: true, salt, hash: pbk(pass, salt), at: Date.now() };
