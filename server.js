@@ -181,6 +181,7 @@ const PRICE = { car: { perKm: 8 }, moto: { perKm: 6 } }; // pricing from the own
 const r05 = x => Math.round((+x || 0) * 2) / 2;
 const loyFare = (f, t) => Math.max(START[t] || START.car, r05(f * 0.9)); // 10% off the whole fare, never below the start amount
 const completedCount = u => Object.values(db.rides).filter(r => r.riderId === u.id && r.status === 'completed').length;
+const completedDriverCount = u => Object.values(db.rides).filter(r => r.driverId === u.id && r.status === 'completed').length; // commission never enters this count
 const loyaltyReady = u => { if (!u || u.role !== 'rider') return false; const n = completedCount(u); return n > 0 && n % 5 === 0 && Math.floor(n / 5) > (u.loyaltyRedeemed || 0); }; // money a person sees is a whole or a half pound
 const TRIAL_CREDIT = 100, TRIAL_FREE_RIDES = 5; // captain trial: 100 EGP credit and 5 commission-free rides
 const COMMISSION = 0.15, MIN_WALLET = 20, MIN_FIRST_TOPUP = 100, START_WALLET = 0; // simulated bookkeeping only, no real money. A captain's FIRST top-up must be at least MIN_FIRST_TOPUP; after that any amount, and MIN_WALLET is the balance needed to receive requests.
@@ -470,13 +471,23 @@ const routes = {
 };
 const pauseMsg = u => 'اتوقف استقبالك للطلبات ساعة لأنك لغيت أكتر من 5 طلبات. تقدر ترجع بعد ' + Math.max(1, Math.ceil(((u.pausedUntil || 0) - Date.now()) / 60000)) + ' دقيقة';
 const paused = u => (u.pausedUntil || 0) > Date.now();
-const pub = u => ({ pushCount: ((db.push && db.push[u.id]) || []).length, topupPending: (db.complaints || []).some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')), pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: r05(u.wallet), trialCredit: r05(u.trialCredit || 0), freeRidesLeft: u.freeRides || 0, rejected: u.rejected, completedRides: u.role === 'rider' ? completedCount(u) : 0, loyaltyAvailable: loyaltyReady(u), hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash), hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
+const pub = u => ({ pushCount: ((db.push && db.push[u.id]) || []).length, topupPending: (db.complaints || []).some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')), pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: r05(u.wallet), trialCredit: r05(u.trialCredit || 0), freeRidesLeft: u.freeRides || 0, rejected: u.rejected, completedRides: u.role === 'rider' ? completedCount(u) : completedDriverCount(u), loyaltyAvailable: loyaltyReady(u), hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash), hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
 const wd0 = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { id: d.id, hasPhoto: !!d.photo, hasCarPhoto: !!d.carPhoto, name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
 const withDriver = r => { const o = wd0(r); const dd = dispatchFor(r.id); o.reached = r.reached != null ? r.reached : ((dd && dd.pushTargets) ? dd.pushTargets.length : 0); o.expireAt = r.expireAt || 0; if (o.driver && o.driver.loc && ['accepted', 'arrived', 'started'].includes(o.status)) { const d = km(o.driver.loc, o.status === 'started' ? o.to : o.from) * 1.3; o.awayKm = +d.toFixed(1); o.etaMin = Math.max(1, Math.round(d / 30 * 60)); } return o; }; // ETA is a rough estimate: straight line x1.3 at 30 km/h
 
 async function action(req, res, url) {
   let m;
-  if ((m = url.match(/^\/api\/(avatar|carphoto)\/(\w+)$/)) && req.method === 'GET') { const d = db.users[m[2]]; const mm = d && d.role === 'driver' && /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec((m[1] === 'carphoto' ? d.carPhoto : d.photo) || ''); if (!mm) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' }); return res.end(Buffer.from(mm[2], 'base64')); }
+  if ((m = url.match(/^\/api\/(avatar|carphoto)\/(\w+)$/)) && req.method === 'GET') { const d = db.users[m[2]]; const mm = d && (m[1] === 'carphoto' ? d.role === 'driver' : true) && /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec((m[1] === 'carphoto' ? d.carPhoto : d.photo) || ''); if (!mm) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'private, max-age=60', 'X-Content-Type-Options': 'nosniff' }); return res.end(Buffer.from(mm[2], 'base64')); }
+  // a rider or captain may replace only their own photo; the id comes from the session, never from the request
+  if (url === '/api/me/photo' && req.method === 'POST') {
+    const u = auth(req); if (!u) return send(res, 401, {});
+    const b = await body(req);
+    const mm = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(b.photo || ''));
+    if (!mm) return send(res, 400, { error: 'الصورة مش واضحة، اختار صورة تانية' });
+    if (mm[2].length > 400000) return send(res, 413, { error: 'الصورة كبيرة، اختار صورة أصغر' });
+    u.photo = 'data:' + mm[1] + ';base64,' + mm[2];
+    save(); return send(res, 200, pub(u));
+  }
   if ((m = url.match(/^\/api\/track\/(\w+)$/)) && req.method === 'GET') { const r = Object.values(db.rides).find(x => x.share === m[1]); if (!r) return send(res, 404, { error: 'اللينك مش صحيح' }); const w = withDriver(r); return send(res, 200, { status: w.status, from: w.from, to: w.to, toText: w.toText, etaMin: w.etaMin, awayKm: w.awayKm, driver: w.driver ? { name: w.driver.name.split(' ')[0], car: w.driver.car, color: w.driver.color, plate: w.driver.plate, loc: w.driver.loc } : null }); }
   if ((m = url.match(/^\/api\/rides\/(\w+)\/(accept|arrived|start|complete|cancel|decline)$/)) && req.method === 'POST') {
     const u = auth(req); const r = db.rides[m[1]]; if (!u || !r) return send(res, 404, {});
