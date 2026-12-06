@@ -134,7 +134,7 @@ async function maybeRecalcRoute() {
   lastRouteAt = now; lastRoutePos = { lat: pos.lat, lng: pos.lng };
   const toRider = cur.status === 'accepted' || cur.status === 'arrived';
   const eta = await rideRoute(toRider ? cur.from : cur.to, true);
-  if (eta) { lastEta = eta; const b = document.getElementById('etabadge'); if (b) b.textContent = `${eta.km} كم • ~${eta.min} دقيقة`; }
+  if (eta) { lastEta = eta; const b = document.getElementById('etabadge'); if (b) b.textContent = `${eta.km} كم • ~${eta.min===1?'دقيقة':eta.min===2?'دقيقتين':eta.min<=10?eta.min+' دقايق':eta.min+' دقيقة'}`; }
   voiceTick();
 }
 function arNum(n) { return String(Math.max(0, Math.round(n))); }
@@ -313,7 +313,7 @@ async function renderRideScreen(p) {
   let eta = lastEta;
   if (!eta) { eta = await rideRoute(target, !first); lastEta = eta; }
   const gUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
-  const etaTxt = eta ? `<span class="badge" id="etabadge" style="background:#256a50;color:#fff">${eta.km} كم • ~${eta.min} دقيقة</span>` : '';
+  const etaTxt = eta ? `<span class="badge" id="etabadge" style="background:#256a50;color:#fff">${eta.km} كم • ~${eta.min===1?'دقيقة':eta.min===2?'دقيقتين':eta.min<=10?eta.min+' دقايق':eta.min+' دقيقة'}</span>` : '';
   p.innerHTML = `<div class="card" id="navcard" style="border:2px solid #2f7d5f">
       <div style="font-weight:800;font-size:17px">${head}</div>
       <div style="margin-top:6px">${etaTxt} ${cur.sos ? '<span class="badge" style="background:#c0392b;color:#fff">راكب بعت SOS</span>' : ''}</div>
