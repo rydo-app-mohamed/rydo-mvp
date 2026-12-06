@@ -129,4 +129,15 @@ img,a{-webkit-user-drag:none}
   #out table td:last-child button.sec{background:#5a6067}
   #out table td:last-child button.red{background:#c0392b}
 }
+/* admin rides list on a phone: the header row is hidden, so each value carries its label */
+@media (max-width:560px){
+  #out table td.r-type::before,#out table td.r-km::before,#out table td.r-fare::before,#out table td.r-st::before{color:#cfc9ba;font-weight:700}
+  #out table td.r-type::before{content:"النوع "}
+  #out table td.r-km::before{content:"المسافة "}
+  #out table td.r-km::after{content:" كم"}
+  #out table td.r-fare::before{content:"الأجرة "}
+  #out table td.r-fare::after{content:" جنيه"}
+  #out table td.r-st::before{content:"الحالة "}
+  #out table td.r-name{font-weight:800}
+}
 #out .ph{display:inline-block;font-size:19px;font-weight:900;color:#ffffff;letter-spacing:.6px;direction:ltr;unicode-bidi:embed}
