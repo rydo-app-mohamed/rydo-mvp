@@ -31,24 +31,32 @@ function placeLabels(m) {
   if (!document.getElementById('plblcss')) { const st = document.createElement('style'); st.id = 'plblcss'; st.textContent = '.plbl{background:none;border:0}.plbl span{font-family:Cairo,sans-serif;font-weight:700;color:#2b2f33;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 4px #fff;white-space:nowrap;display:inline-block;transform-origin:center center;pointer-events:none}.plbl-city span{font-size:15px;font-weight:900}.plbl-town span,.plbl-markaz span{font-size:13px;font-weight:800}.plbl-village span,.plbl-hamlet span{font-size:11px}.plbl-neighbourhood span,.plbl-place span{font-size:11px;color:#4a5056}.plbl-street span{font-size:10px;color:#5a6169;font-weight:600}'; document.head.appendChild(st); }
   const g = L.layerGroup().addTo(m); let data = null, timer = null;
   const Z = { city: 8, town: 10, markaz: 10, village: 11, hamlet: 13, neighbourhood: 13, place: 13, street: 16 };
+  const PRI = { city: 0, markaz: 1, town: 1, village: 2, hamlet: 3, neighbourhood: 3, place: 3, street: 4 };
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const mc = {}; let pdiv = null, pspan = null;
+  function size(t, k) { const key = k + '|' + t; if (mc[key]) return mc[key]; if (!pdiv) { pdiv = document.createElement('div'); pdiv.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;z-index:-1'; pspan = document.createElement('span'); pdiv.appendChild(pspan); document.body.appendChild(pdiv); } pdiv.className = 'plbl plbl-' + k; pspan.textContent = t; const v = [pspan.offsetWidth, pspan.offsetHeight]; mc[key] = v; return v; }
+  function box(cx, cy, w, h, a) { const c = Math.cos(a), s = Math.sin(a), hw = w / 2, hh = h / 2; return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(p => [cx + p[0] * c - p[1] * s, cy + p[0] * s + p[1] * c]); }
+  function sep(A, B) { for (let i = 0; i < 2; i++) { const P = i ? B : A; for (let j = 0; j < 4; j++) { const p = P[j], q = P[(j + 1) % 4], ex = q[0] - p[0], ey = q[1] - p[1], l = Math.hypot(ex, ey) || 1, ax = [-ey / l, ex / l]; let a1 = 1e9, a2 = -1e9, b1 = 1e9, b2 = -1e9; for (const v of A) { const d = v[0] * ax[0] + v[1] * ax[1]; if (d < a1) a1 = d; if (d > a2) a2 = d; } for (const v of B) { const d = v[0] * ax[0] + v[1] * ax[1]; if (d < b1) b1 = d; if (d > b2) b2 = d; } if (a2 < b1 || b2 < a1) return true; } } return false; }
   function draw() {
     if (!data) return;
     const z = m.getZoom(); let b = m.getBounds();
     if (Math.abs(b.getNorth() - b.getSouth()) < 1e-6) { const c = m.getCenter(); b = L.latLngBounds([c.lat - 0.12, c.lng - 0.12], [c.lat + 0.12, c.lng + 0.12]); } else { b = b.pad(0.12); }
-    g.clearLayers(); let n = 0; const placed = [];
-    for (let i = 0; i < data.length && n < 120; i++) {
-      const p = data[i]; const need = Z[p.k] == null ? 14 : Z[p.k];
-      if (z < need || !b.contains(L.latLng(p.lat, p.lng))) continue;
+    const cand = [];
+    for (let i = 0; i < data.length; i++) { const p = data[i], need = Z[p.k] == null ? 14 : Z[p.k]; if (z < need || !b.contains(L.latLng(p.lat, p.lng))) continue; cand.push(p); }
+    cand.sort((x, y) => (PRI[x.k] == null ? 5 : PRI[x.k]) - (PRI[y.k] == null ? 5 : PRI[y.k]));
+    g.clearLayers(); const placed = []; const sz = m.getSize(); let n = 0;
+    for (let i = 0; i < cand.length && n < 110; i++) {
+      const p = cand[i], st = p.k === 'street';
       const pt = m.latLngToContainerPoint([p.lat, p.lng]);
-      const w = Math.min(150, String(p.n).length * (p.k === 'street' ? 5 : 6) + 8), h = p.k === 'street' ? 12 : 15;
-      const r = { x: pt.x - w / 2, y: pt.y - h / 2, w: w, h: h };
+      if (pt.x < 4 || pt.y < 4 || pt.x > sz.x - 4 || pt.y > sz.y - 4) continue;
+      const dim = size(p.n, p.k);
+      const r = box(pt.x, pt.y, dim[0] + 6, dim[1] + 2, st ? (p.b || 0) * Math.PI / 180 : 0);
       let clash = false;
-      for (let k = 0; k < placed.length; k++) { const q = placed[k]; if (r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h) { clash = true; break; } }
+      for (let k = 0; k < placed.length; k++) if (!sep(r, placed[k])) { clash = true; break; }
       if (clash) continue;
       placed.push(r);
-      const rot = p.k === 'street' ? ' translate(-50%,-50%) rotate(' + (p.b || 0) + 'deg)' : ' translate(-50%,-50%)';
-      L.marker([p.lat, p.lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'plbl plbl-' + p.k, html: '<span style="transform:' + rot + '">' + esc(p.n) + '</span>', iconSize: [1, 1], iconAnchor: [0, 0] }) }).addTo(g);
+      const rot = st ? ' translate(-50%,-50%) rotate(' + (p.b || 0) + 'deg)' : ' translate(-50%,-50%)';
+      L.marker([p.lat, p.lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'plbl plbl-' + p.k, html: '<span style="position:absolute;left:0;top:0;transform:' + rot + '">' + esc(p.n) + '</span>', iconSize: [1, 1], iconAnchor: [0, 0] }) }).addTo(g);
       n++;
     }
   }
