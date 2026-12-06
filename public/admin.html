@@ -9,7 +9,7 @@ async function mklink() {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) return alert(j.error || 'حصل خطأ');
   const b = document.getElementById('linkbox'); b.hidden = false;
-  b.innerHTML = '<b>رابط دخول صالح ٣٠ دقيقة ولمرة واحدة</b><div style="word-break:break-all;margin-top:6px"><a href="' + j.url + '">' + j.url + '</a></div><button class="light" onclick="copyLink()">انسخ الرابط</button>';
+  b.innerHTML = '<b>رابط دخول صالح 30 دقيقة ولمرة واحدة</b><div style="word-break:break-all;margin-top:6px"><a href="' + j.url + '">' + j.url + '</a></div><button class="light" onclick="copyLink()">انسخ الرابط</button>';
   window.__lastLink = j.url;
 }
 function copyLink() { const u = window.__lastLink || ''; if (navigator.clipboard) navigator.clipboard.writeText(u).then(() => alert('اتنسخ'), () => prompt('انسخ الرابط:', u)); else prompt('انسخ الرابط:', u); }
@@ -37,7 +37,7 @@ async function load(retry) { const my = ++seq; let r; try { r = await fetch('/ap
   const ds = x => x.rejected ? 'مرفوض' : x.approved ? (x.online ? 'أونلاين' : 'معتمد') : 'مستني';
   const TR = TRD(d);
   const keep = ['bc', 'cc', 'cd']; const sv = {}; keep.forEach(i => { const e = document.getElementById(i); if (e) sv[i] = e.value; });
-  document.getElementById('out').innerHTML = (d.sos.length ? d.sos.map(s => `<div class="card" style="background:${s.live ? '#c0392b' : '#7f4a44'};color:#fff"><b>SOS ${s.live ? '(رحلة شغالة الآن)' : '(انتهت)'}</b> راكب ${s.rider}${s.driver ? ' - كابتن ' + s.driver : ''} - ${new Date(s.at).toLocaleTimeString('ar-EG')} - <a style="color:#fff" href="tel:${s.phone}">${s.phone}</a></div>`).join('') : '') +
+  document.getElementById('out').innerHTML = (d.sos.length ? d.sos.map(s => `<div class="card" style="background:${s.live ? '#c0392b' : '#7f4a44'};color:#fff"><b>SOS ${s.live ? '(رحلة شغالة الآن)' : '(انتهت)'}</b> راكب ${s.rider}${s.driver ? ' - كابتن ' + s.driver : ''} - ${new Date(s.at).toLocaleTimeString('ar-EG-u-nu-latn')} - <a style="color:#fff" href="tel:${s.phone}">${s.phone}</a></div>`).join('') : '') +
     liveCard(d, S) +
   `<div class="card"><div class="kv"><span>رحلات النهارده</span><b>${d.today.trips}</b></div><div class="kv"><span>إيراد النهارده</span><b>${d.today.revenue} جنيه</b></div><div class="kv"><span>عمولة رايدو (إجمالي)</span><b>${d.today.commission.toFixed(2)} جنيه</b></div><div class="kv"><span>كباتن أونلاين</span><b>${d.online}</b></div><div class="kv"><span>طلبات كباتن مستنية</span><b>${d.pending}</b></div><div class="kv"><span>الركاب</span><b>${d.riders}</b></div><div class="kv"><span>كل الرحلات / المكتملة</span><b>${d.stats.total} / ${d.stats.done}</b></div><div class="kv"><span>طلبات النهارده</span><b>${TR.created}</b></div><div class="kv"><span>اتلغت من الراكب</span><b>${TR.byRider}</b></div><div class="kv"><span>اتلغت تلقائي (محدش قبل)</span><b>${TR.bySystem}</b></div><div class="kv"><span>اكتملت النهارده</span><b>${TR.completed}</b></div></div>
   <h3>الكباتن</h3><table><tr><th>الاسم</th><th>المركبة</th><th>الحالة</th><th>محفظة</th><th></th></tr>${d.drivers.map(x => `<tr><td><b>${x.name}</b><br><span class="ph">${x.phone}</span></td><td>${VTN[x.vehicleType] || ''}<br>${x.car} ${x.color || ''}<br>${x.plate}</td><td>${ds(x)}</td><td><span dir="ltr">${Math.round((x.wallet || 0) * 2) / 2}</span>${x.trialCredit ? `<br><span class="hint">تجريبي ${Math.round((x.trialCredit || 0) * 2) / 2}</span>` : ''}${x.freeRidesLeft !== undefined ? `<br><span class="hint">باقي ${x.freeRidesLeft} رحلات</span>` : ''}</td><td><button ${bt} onclick="docs('${x.id}')">الأوراق</button>${x.approved ? `<button ${bt} onclick="post('drivers/${x.id}/block')">إيقاف</button>` : `<button ${bt} onclick="post('drivers/${x.id}/approve')">اعتماد</button>`}${!x.approved && !x.rejected ? `<button ${bt} onclick="post('drivers/${x.id}/reject')">رفض</button>` : ''}<button ${bt} onclick="drvlink('${x.id}')">رابط دخول</button><button ${bt} onclick="passlink('${x.id}')">باسورد</button><button ${bt} onclick="credit('${x.id}')">شحن</button></td></tr>`).join('')}</table>
@@ -62,7 +62,7 @@ function alerts(d) {
 }
 function go2() { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { } }
 function delRider(id, name) { if (!confirm('تحذف حساب ' + name + ' نهائي؟')) return; post('users/' + id + '/del'); }
-function credit(id) { const a = prompt('مبلغ الشحن (محفظة تجريبية)\nأول شحن للكابتن لازم ١٠٠ جنيه على الأقل، وبعد كده أي مبلغ.'); if (a) post('drivers/' + id + '/credit', { amount: +a }); }
+function credit(id) { const a = prompt('مبلغ الشحن (محفظة تجريبية)\nأول شحن للكابتن لازم 100 جنيه على الأقل، وبعد كده أي مبلغ.'); if (a) post('drivers/' + id + '/credit', { amount: +a }); }
 function bcast(to) { post('broadcast', { text: document.getElementById('bc').value, to }); document.getElementById('bc').value = ''; }
 function msg(t) { let e = document.getElementById('msg'); if (!e) { e = document.createElement('div'); e.id = 'msg'; e.className = 'notice'; document.getElementById('k').appendChild(e); } e.textContent = t; e.hidden = !t; }
 function go() { K = document.getElementById('key').value.trim(); if (!K) return msg('اكتب المفتاح الأول'); sessionStorage.setItem('ak', K); go2(); msg('بتأكد...'); load(); }
