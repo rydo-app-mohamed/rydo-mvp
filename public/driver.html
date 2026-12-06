@@ -1,6 +1,6 @@
 <!doctype html><html lang="ar" dir="rtl" class="dark"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - كابتن</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9"><style>#app{display:flex;flex-direction:column}#app>#notices{order:1}#app>main{order:2}#app>#map{order:3;height:46vh}.card{box-sizing:border-box}#statusbar{position:relative;z-index:1}#statusbar button{margin-top:0}main>.card{position:relative}#app>main{padding-bottom:96px}body.riding #app>#map{order:0;height:56vh}body.riding #app>main{order:2;padding-top:6px}@media (max-height:700px){body.riding #app>#map{height:36vh}}</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9"><style>#app{display:flex;flex-direction:column}#app>#notices{order:1}#app>main{order:2}#app>#map{order:3;height:46vh}.card{box-sizing:border-box}#statusbar{position:relative;z-index:1}#statusbar button{margin-top:0}main>.card{position:relative}#app>main{padding-bottom:96px}body.riding #app>#map{order:0;height:56vh}body.riding #app>main{order:2;padding-top:6px}.capico{background:none;border:0}.caparr{width:34px;height:34px;line-height:34px;text-align:center;font-size:26px;color:#6fe0b0;text-shadow:0 0 6px #000,0 0 3px #000;transform-origin:50% 50%;transition:transform .4s linear}@media (max-height:700px){body.riding #app>#map{height:36vh}}</style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <body class="dark"><header><span>رايدو - كابتن</span><span id="who"></span></header>
 <div id="login" hidden><main style="min-height:100vh"><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p>
@@ -43,7 +43,9 @@
 let seen = new Set(), tab = 'req', sum = null, hist = [], MINW = 20, MINFIRST = 100;
 const topupBtn = m => (m && m.topupPending) ? '<button class="light" disabled style="opacity:.65">طلب الشحن متبعت، مستني الإدارة</button>' : '<button onclick="askTopup()">اطلب شحن المحفظة من الإدارة</button>';
 let map, me, cur = null, myMk = null, rideMk = [], pos = null, docs = {}, color = 'أبيض', vtype = 'car';
-let MBTOK = '', routeLine = null;
+let MBTOK = '', routeLine = null, curSteps = [];
+let myHeading = null, lastPan = 0, lastRoutePos = null, lastRouteAt = 0, targetKey = '';
+let voiceOn = false, arVoice = null, voiceWarn = false, saidStep = -1, saidRemind = -1;
 const COLORS = ['أبيض', 'أسود', 'فضي', 'أحمر', 'أزرق', 'أخضر'];
 function drawColors() { $('#colors').innerHTML = COLORS.map(c => `<div class="chip ${c === color ? 'on' : ''}" onclick="color='${c}';drawColors();sv()">${c}</div>`).join(''); sv(); }
 function setVt(t) { vtype = t; $('#vt_car').className = 'chip' + (t === 'car' ? ' on' : ''); $('#vt_moto').className = 'chip' + (t === 'moto' ? ' on' : ''); sv(); }
@@ -94,12 +96,93 @@ function loud() { try { const a = new (window.AudioContext || window.webkitAudio
 function startAlarm(id) { if (alarmTimer && alarmFor === id) return; stopAlarm(); alarmFor = id; loud(); alarmTimer = setInterval(loud, 6000); }
 function stopAlarm() { if (alarmTimer) clearInterval(alarmTimer); alarmTimer = null; alarmFor = ''; }
 async function decline(id) { stopAlarm(); try { await api(`/api/rides/${id}/decline`, 'POST', {}); } catch (e) { alert(e.message); } poll(); }
+function bearingDeg(a, b) {
+  const rad = x => x * Math.PI / 180, deg = x => x * 180 / Math.PI;
+  const y = Math.sin(rad(b.lng - a.lng)) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
+  return (deg(Math.atan2(y, x)) + 360) % 360;
+}
+function capIcon() { return L.divIcon({ className: 'capico', html: '<div class="caparr">\u25b2</div>', iconSize: [34, 34], iconAnchor: [17, 17] }); }
+function rotateCap() {
+  if (!myMk || myHeading == null) return;
+  try { const el = myMk.getElement(); const a = el && el.querySelector('.caparr'); if (a) a.style.transform = 'rotate(' + Math.round(myHeading) + 'deg)'; } catch { }
+}
+function followMe() {
+  if (!cur || !pos || !map) return;
+  const now = Date.now(); if (now - lastPan < 2500) return;
+  try { if (map.distance(map.getCenter(), [pos.lat, pos.lng]) > 120) { lastPan = now; map.panTo([pos.lat, pos.lng], { animate: true, duration: 0.6 }); } } catch { }
+}
+function onFix(p) {
+  const prev = pos;
+  pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+  if (me && me.online) api('/api/driver/location', 'POST', pos).catch(() => { });
+  let h = null;
+  if (p.coords.heading != null && !isNaN(p.coords.heading)) h = p.coords.heading;
+  else if (prev && map && map.distance([prev.lat, prev.lng], [pos.lat, pos.lng]) > 8) h = bearingDeg(prev, pos);
+  if (h != null) { if (myHeading == null) myHeading = h; else { const d = ((h - myHeading + 540) % 360) - 180; myHeading = (myHeading + d * 0.25 + 360) % 360; } }
+  if (!myMk) { myMk = L.marker([pos.lat, pos.lng], { icon: capIcon(), zIndexOffset: 900, keyboard: false }).addTo(map); try { map.setView([pos.lat, pos.lng], 15); } catch { } }
+  else myMk.setLatLng([pos.lat, pos.lng]);
+  rotateCap();
+  followMe();
+  maybeRecalcRoute();
+}
+async function maybeRecalcRoute() {
+  if (!cur || !pos) return;
+  const now = Date.now();
+  if (now - lastRouteAt < 10000) return;
+  if (lastRoutePos && map.distance([lastRoutePos.lat, lastRoutePos.lng], [pos.lat, pos.lng]) < 60) return;
+  lastRouteAt = now; lastRoutePos = { lat: pos.lat, lng: pos.lng };
+  const toRider = cur.status === 'accepted' || cur.status === 'arrived';
+  const eta = await rideRoute(toRider ? cur.from : cur.to, true);
+  if (eta) { const b = document.getElementById('etabadge'); if (b) b.textContent = `${eta.km} كم • ~${eta.min} دقيقة`; }
+  voiceTick();
+}
+function arNum(n) { return String(Math.max(0, Math.round(n))).replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[d]); }
+function pickVoice() { try { const vs = window.speechSynthesis ? speechSynthesis.getVoices() || [] : []; arVoice = vs.find(v => /^ar/i.test(v.lang)) || null; } catch { arVoice = null; } }
+function voiceLabel() { return 'التوجيه الصوتي: ' + (voiceOn ? 'شغال' : 'مقفول'); }
+function voiceNote() { return (voiceOn && voiceWarn) ? 'جهازك مفيهوش صوت عربي، فهنعتمد على التعليمات المكتوبة على الشاشة.' : ''; }
+function toggleVoice() {
+  voiceOn = !voiceOn;
+  try { localStorage.setItem('rydo_voice', voiceOn ? '1' : '0'); } catch { }
+  if (voiceOn) { pickVoice(); voiceWarn = !arVoice; } else { try { speechSynthesis.cancel(); } catch { } voiceWarn = false; }
+  const b = document.getElementById('voicebtn'); if (b) b.textContent = voiceLabel();
+  const n = document.getElementById('voicenote'); if (n) { n.textContent = voiceNote(); n.style.display = voiceNote() ? 'block' : 'none'; }
+  if (voiceOn && !voiceWarn) voiceTick();
+}
+function speakAr(txt) {
+  if (!voiceOn || !txt || !window.speechSynthesis) return;
+  if (!arVoice) pickVoice();
+  if (!arVoice) { voiceWarn = true; const n = document.getElementById('voicenote'); if (n) { n.textContent = voiceNote(); n.style.display = 'block'; } return; }
+  try { if (speechSynthesis.speaking || speechSynthesis.pending) return; const u = new SpeechSynthesisUtterance(txt); u.lang = 'ar-EG'; u.voice = arVoice; u.rate = 0.9; u.pitch = 1; u.volume = 1; speechSynthesis.speak(u); } catch { }
+}
+function arPhrase(step, dist) {
+  const m = (step && step.maneuver) || {};
+  if (m.type === 'arrive') return 'وصلت للوجهة';
+  const dir = { right: 'يمين', left: 'شمال', 'slight right': 'يمين خفيف', 'slight left': 'شمال خفيف', 'sharp right': 'يمين جامد', 'sharp left': 'شمال جامد', straight: 'على طول', uturn: 'لفة رجوع' }[m.modifier] || '';
+  const street = String(step.name || '').trim();
+  const on = street ? ' على ' + street : '';
+  const lead = dist < 35 ? 'الآن' : 'بعد ' + arNum(dist) + ' متر';
+  return dir ? lead + ' ' + dir + on : lead + ' كمّل' + on;
+}
+function voiceTick() {
+  if (!voiceOn || !pos || !curSteps || !curSteps.length) return;
+  let idx = -1, d = 0;
+  for (let i = 0; i < curSteps.length; i++) {
+    const loc = curSteps[i].maneuver && curSteps[i].maneuver.location;
+    if (!loc) continue;
+    d = map.distance([pos.lat, pos.lng], [loc[1], loc[0]]);
+    if (d > 30) { idx = i; break; }
+  }
+  if (idx < 0) return;
+  if (saidStep !== idx) { if (d < 400) { saidStep = idx; saidRemind = -1; speakAr(arPhrase(curSteps[idx], d)); } }
+  else if (d < 90 && saidRemind !== idx) { saidRemind = idx; speakAr(arPhrase(curSteps[idx], 0)); }
+}
 async function init() {
+  try { voiceOn = localStorage.getItem('rydo_voice') === '1'; } catch { }
   if (!TOKEN) { $('#login').hidden = false; drawColors(); $('#plate').oninput = sv; return showSignup(); }
   try { me = await api('/api/me'); if (needPass()) return showSetPass(); if (me.role !== 'driver') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; $('#login').hidden = false; drawColors(); return; }
   $('#app').hidden = false; map = mkMap('map'); await pushCheck();
-  if (navigator.geolocation) navigator.geolocation.watchPosition(p => { pos = { lat: p.coords.latitude, lng: p.coords.longitude }; if (me.online) api('/api/driver/location', 'POST', pos).catch(() => {});
-    if (myMk) myMk.setLatLng([pos.lat, pos.lng]); else { myMk = L.circleMarker([pos.lat, pos.lng], { radius: 9 }).addTo(map); map.setView([pos.lat, pos.lng], 14); } }, () => {}, { enableHighAccuracy: true });
+  if (navigator.geolocation) navigator.geolocation.watchPosition(onFix, () => {}, { enableHighAccuracy: true, maximumAge: 2000 });
   document.body.classList.add('has-tabs'); poll(); setInterval(poll, 3000); notices(); setInterval(notices, 30000);
 }
 fetch('/api/config').then(r=>r.json()).then(j=>{MINW = j.minWallet || 20; MINFIRST = j.minFirstTopup || 100; MBTOK = j.mapboxToken || '';}); // auto-approval stays, but nothing tells the captain he is in a test build
@@ -115,7 +198,7 @@ async function poll() {
   if (me && me.online && ('Notification' in window) && Notification.permission === 'denied') { try { await api('/api/driver/online', 'POST', { online: false }); me.online = false; } catch { } }
   ['req', 'earn', 'wal', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
   const showMap = tab === 'req' && !!cur;
-  if (!cur) { document.body.classList.remove('riding'); if (routeLine) { try { map.removeLayer(routeLine); } catch { } routeLine = null; } }
+  if (!cur) { document.body.classList.remove('riding'); curSteps = []; saidStep = -1; saidRemind = -1; if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch { } } if (routeLine) { try { map.removeLayer(routeLine); } catch { } routeLine = null; } }
   $('#map').style.display = showMap ? 'block' : 'none';
   if (showMap) setTimeout(() => { try { map.invalidateSize(); } catch { } }, 250);
   rideMk.forEach(m => map.removeLayer(m)); rideMk = [];
@@ -189,10 +272,9 @@ function statusCard(noPush, online) {
 }
 function bellTap() { if (pushOn || (me && me.pushCount)) testPush(); else enablePush(); }
 async function toggle() { try { await api('/api/driver/online', 'POST', { online: !me.online }); } catch (e) { if (e.body && e.body.needPush) { pushOn = false; } else alert(e.message); } poll(); }
-async function rideRoute(target) {
+async function rideRoute(target, keepView) {
   // draws the driving line to the current target and returns distance and ETA in minutes
   try {
-    if (routeLine) { try { map.removeLayer(routeLine); } catch { } routeLine = null; }
     const a = pos || cur.from;
     if (MBTOK) {
       const u = `https://api.mapbox.com/directions/v5/mapbox/driving/${a.lng},${a.lat};${target.lng},${target.lat}?geometries=geojson&overview=full&access_token=${MBTOK}`;
@@ -200,8 +282,10 @@ async function rideRoute(target) {
       const rt = j.routes && j.routes[0];
       if (rt && rt.geometry && rt.geometry.coordinates) {
         const coords = rt.geometry.coordinates.map(c => [c[1], c[0]]);
-        routeLine = L.polyline(coords, { color: '#2f7d5f', weight: 6, opacity: 0.92 }).addTo(map);
-        try { map.fitBounds(routeLine.getBounds(), { padding: [36, 36] }); } catch { }
+        if (routeLine) { try { routeLine.setLatLngs(coords); } catch { routeLine = null; } }
+        if (!routeLine) routeLine = L.polyline(coords, { color: '#2f7d5f', weight: 6, opacity: 0.92 }).addTo(map);
+        if (!keepView) { try { map.fitBounds(routeLine.getBounds(), { padding: [36, 36] }); } catch { } }
+        curSteps = (rt.legs && rt.legs[0] && rt.legs[0].steps) || [];
         return { km: +(rt.distance / 1000).toFixed(1), min: Math.max(1, Math.round(rt.duration / 60)) };
       }
     }
@@ -220,15 +304,18 @@ async function renderRideScreen(p) {
   const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'أنهي الرحلة'] }[cur.status];
   const head = cur.status === 'accepted' ? 'في الطريق للراكب' : cur.status === 'arrived' ? 'وصلت للراكب' : cur.status === 'started' ? 'في الطريق للوجهة' : (ST[cur.status] || 'رحلة شغالة');
   if (!chatDraft) { try { chatDraft = localStorage.getItem('rydo_chat_' + cur.id) || ''; } catch { } }
+  if (targetKey !== cur.id + ':' + cur.status) { targetKey = cur.id + ':' + cur.status; saidStep = -1; saidRemind = -1; }
   const eta = await rideRoute(target);
   const gUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
-  const etaTxt = eta ? `<span class="badge" style="background:#256a50;color:#fff">${eta.km} كم • ~${eta.min} دقيقة</span>` : '';
+  const etaTxt = eta ? `<span class="badge" id="etabadge" style="background:#256a50;color:#fff">${eta.km} كم • ~${eta.min} دقيقة</span>` : '';
   p.innerHTML = `<div class="card" id="navcard" style="border:2px solid #2f7d5f">
       <div style="font-weight:800;font-size:17px">${head}</div>
       <div style="margin-top:6px">${etaTxt} ${cur.sos ? '<span class="badge" style="background:#c0392b;color:#fff">راكب بعت SOS</span>' : ''}</div>
       <div class="hint" style="margin-top:6px">${toRider ? 'الوجهة: مكان الراكب' : 'الوجهة: ' + (cur.toText || 'مكان نزول الراكب')}</div>
       ${next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : ''}
       <a href="${gUrl}" target="_blank" rel="noopener" style="display:block;margin-top:8px;padding:11px 12px;border-radius:12px;border:2px solid #2f7d5f;background:rgba(47,125,95,.18);color:#f4efe3;text-align:center;font-weight:800;text-decoration:none">التوجيه في جوجل مابس</a>
+      <button class="light" id="voicebtn" onclick="toggleVoice()" style="margin-top:8px;width:100%">${voiceLabel()}</button>
+      <div class="hint" id="voicenote" style="margin-top:6px;${voiceNote() ? '' : 'display:none'}">${voiceNote()}</div>
     </div>
     <div class="card"><b>الراكب: ${cur.riderName}</b><br><a href="tel:${cur.riderPhone}">${cur.riderPhone}</a><br>${cur.km} كم - ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})${cur.toText ? '<br>' + cur.toText : ''}</div>` +
     chatCard(cur, 'driver') + `<button class="red" onclick="act('cancel')">إلغاء</button>`;
