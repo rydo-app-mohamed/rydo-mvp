@@ -120,7 +120,7 @@ img,a{-webkit-user-drag:none}
   #out table{background:transparent}
   #out table tr{display:block;background:#fff;border:1px solid #d8d2c0;border-radius:12px;margin:8px 0;padding:10px}
   #out table tr:first-child{display:none}
-  #out table td{display:block;border:0;padding:2px 0;font-size:13px;color:#1f2428;opacity:1}
+  #out table td{display:block;border:0;padding:3px 0;font-size:14px;font-weight:700;color:#1f2428;opacity:1;line-height:1.5}
   #out table td b{color:#111}
   #out table td .hint,#out table td span.hint{color:#5b666e;opacity:1}
   #out table td:last-child{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #e2ddcd}
