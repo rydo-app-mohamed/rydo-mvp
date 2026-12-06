@@ -163,9 +163,14 @@ ok((await fetch(A+'/admin-pass.html')).status===200,'passcode page is served');}
  const a6=await f('/api/rides/'+b6.j.id+'/accept','POST',null,gtok);
  ok(a6.s===403&&/خلصت رحلاتك المجانية/.test(a6.j.error||''),'accept is refused once free rides are used and paid balance is under 20');
  await f('/api/rides/'+b6.j.id+'/cancel','POST',null,gt);
+ const on1=await f('/api/driver/online','POST',{online:true},gtok);
+ ok(on1.s===403&&/خلصت رحلاتك المجانية/.test(on1.j.error||''),'go-online is refused with the same gate message once the free rides are used');
+ await f('/api/complaints','POST',{text:'طلب شحن محفظة الكابتن - الرصيد الحالي 100 جنيه'},gtok);
+ ok((await f('/api/driver/summary','GET',null,gtok)).j.topupPending===true,'top-up request shows as pending');
  await f('/api/admin/drivers/'+gid+'/credit','POST',{amount:100},null,AK);
  const s2=await f('/api/driver/summary','GET',null,gtok);
  ok(s2.j.paid===100&&s2.j.gateOk===true,'a real top-up puts paid money in and opens the gate');
+ ok(s2.j.topupPending===false,'crediting the captain clears the top-up request without waiting for a manual resolve');
  const b7=await f('/api/rides','POST',{from,to,vehicleType:'moto'},gt);
  ok((await f('/api/rides/'+b7.j.id+'/accept','POST',null,gtok)).s===200,'captain can accept again after topping up');
  await f('/api/rides/'+b7.j.id+'/cancel','POST',null,gt);
