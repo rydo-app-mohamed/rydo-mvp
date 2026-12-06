@@ -75,6 +75,33 @@ function glReady() {
   glP.catch(() => { glP = null; });
   return glP;
 }
+// OSM roads the Mapbox basemap does not draw: trunk/primary/secondary/tertiary across the governorate,
+// loaded once when the map is at city zoom, drawn under the settlement labels. Town streets are a later tier.
+let osmP = null;
+function osmStreets(gm) {
+  if (!gm || gm.getSource('osm-streets')) return;
+  const put = data => {
+    try {
+      if (gm.getSource('osm-streets')) return;
+      const feats = [];
+      for (const w of data) {
+        const c = []; for (let i = 0; i < w.p.length; i += 2) c.push([w.p[i + 1], w.p[i]]);
+        if (c.length > 1) feats.push({ type: 'Feature', properties: { n: w.n, k: w.k }, geometry: { type: 'LineString', coordinates: c } });
+      }
+      gm.addSource('osm-streets', { type: 'geojson', data: { type: 'FeatureCollection', features: feats } });
+      const layers = (gm.getStyle() || {}).layers || [];
+      const firstSym = layers.find(l => l.type === 'symbol');
+      const before = firstSym ? firstSym.id : undefined;
+      gm.addLayer({ id: 'osm-streets-line', type: 'line', source: 'osm-streets', layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#7d848d', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.7, 14, 1.6, 17, 3] } }, before);
+      gm.addLayer({ id: 'osm-streets-label', type: 'symbol', source: 'osm-streets', minzoom: 12.5,
+        layout: { 'symbol-placement': 'line', 'text-field': ['get', 'n'], 'text-font': ['Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 9, 17, 12], 'symbol-spacing': 320, 'text-max-angle': 45, 'text-padding': 2 },
+        paint: { 'text-color': '#5b6169', 'text-halo-color': '#ffffff', 'text-halo-width': 1.3 } }, before);
+    } catch (e) { }
+  };
+  const go = () => { try { if (gm.getZoom() < 11 || gm.getSource('osm-streets')) return; if (!osmP) osmP = fetch('/osm-streets.json').then(r => r.json()); osmP.then(put).catch(() => { }); } catch (e) { } };
+  go(); try { gm.on('moveend', go); } catch (e) { }
+}
 function mkMap(id) {
   const m = L.map(id).setView(FAYOUM, 13);
   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(m);
@@ -90,7 +117,7 @@ function mkMap(id) {
       try {
         let glLoaded = false;
         const layer = L.mapboxGL({ accessToken: MBX, style: 'mapbox://styles/mapbox/streets-v12', language: 'ar' }).addTo(m);
-        try { layer.getMapboxMap().on('load', () => { glLoaded = true; release(); }); } catch (e) { }
+        try { layer.getMapboxMap().on('load', () => { glLoaded = true; release(); try { osmStreets(layer.getMapboxMap()); } catch (e) { } }); } catch (e) { }
         setTimeout(() => { if (!glLoaded) { try { fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ u: location.pathname, e: { m: 'glload timeout 4s', f: 'common.js', l: 0, s: '' } }) }).catch(() => { }); } catch (e) { } release(); } }, 4000);
         m.removeLayer(osm);
         if (m.attributionControl) m.attributionControl.addAttribution('© Mapbox © OpenStreetMap');
