@@ -170,7 +170,7 @@ async function initDb() { // runs before listen: Neon, when configured, is the s
 }
 const id = () => crypto.randomBytes(6).toString('hex');
 try { const I = require('./icons.js'); for (const [k, v] of Object.entries(I)) { const p = path.join(__dirname, 'public', k); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(v, 'base64')); } } catch (e) { console.log('icons skipped', e.message); }
-const PRICE = { car: { perKm: 10 }, moto: { perKm: 7 } }; // pricing from the owner (2026-12-06): a fixed start amount plus per-km: car 25 start then 10 EGP/km, moto 20 start then 7 EGP/km, no long-trip taper; real road distance is ~1.3x straight line
+const PRICE = { car: { perKm: 8 }, moto: { perKm: 6 } }; // pricing from the owner (2026-12-06, price cut): a fixed start amount plus per-km: car 20 start then 8 EGP/km, moto 15 start then 6 EGP/km, no long-trip taper; real road distance is ~1.3x straight line
 const r05 = x => Math.round((+x || 0) * 2) / 2;
 const loyFare = (f, t) => Math.max(START[t] || START.car, r05(f * 0.9)); // 10% off the whole fare, never below the start amount
 const completedCount = u => Object.values(db.rides).filter(r => r.riderId === u.id && r.status === 'completed').length;
@@ -191,7 +191,7 @@ const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180;
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h)); };
 const MIN_KM = 0.5; // owner (2026-12-06): any trip under 500 m is counted as 500 m
-const START = { car: 25, moto: 20 }; // owner (2026-12-06): meter start (base fare) paid on every trip: car 25 EGP, moto 20 EGP, added on top of the per-km charge
+const START = { car: 20, moto: 15 }; // owner (2026-12-06, price cut): meter start (base fare) paid on every trip: car 20 EGP, moto 15 EGP, added on top of the per-km charge
 const fare = (d, t) => { const p = PRICE[t] || PRICE.car; return (START[t] || START.car) + Math.round(p.perKm * d); };
 const ROAD_FACTOR = 1.3, rcache = new Map();
 // Real driving distance from Mapbox Directions (free tier); falls back to straight line x ROAD_FACTOR if it fails.
