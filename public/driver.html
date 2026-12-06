@@ -1,6 +1,6 @@
 <!doctype html><html lang="ar" dir="rtl" class="dark"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - كابتن</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9"><style>#app{display:flex;flex-direction:column}#app>#notices{order:1}#app>main{order:2}#app>#map{order:3}#statusbar{position:sticky;top:0;z-index:5}#statusbar button{margin-top:0}</style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <body class="dark"><header><span>رايدو - كابتن</span><span id="who"></span></header>
 <div id="login" hidden><main style="min-height:100vh"><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p>
@@ -120,26 +120,53 @@ async function poll() {
     p.innerHTML = `<div class="card"><b>${cur.status === 'accepted' ? 'في الطريق للراكب' : ST[cur.status]}</b> ${cur.sos ? '<span class="badge" style="background:#c0392b;color:#fff">راكب بعت SOS</span>' : ''}<br>الراكب: ${cur.riderName} - <a href="tel:${cur.riderPhone}">${cur.riderPhone}</a><br>${cur.km} كم - ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})${cur.toText ? '<br>' + cur.toText : ''}</div>` +
       chatCard(cur, 'driver') + (next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : '') + `<button class="red" onclick="act('cancel')">إلغاء</button>`; return;
   }
-  let h = `<div class="card">${VTN[me.vehicleType] || ''} • ${me.car} ${me.color || ''} • ${me.plate}<br>المحفظة: ${M(me.wallet)} جنيه</div>`;
+  const noPush = (me.pushCount === 0);
+  let h = statusBar(noPush, !!me.online);
+  let list = [];
+  if (me.online) {
+    if (pos) await api('/api/driver/location', 'POST', pos).catch(() => {});
+    try { list = await api('/api/rides/open'); } catch (e) { h += `<div class="card">${e.message}</div>`; }
+    const fresh = list.filter(r => !seen.has(r.id)); list.forEach(r => seen.add(r.id));
+    if (list.length) { startAlarm(fresh.length ? fresh[0].id : list[0].id); } else stopAlarm();
+    if (list.length) {
+      h += list.map(r => `<div class="card reqcard" id="req_${r.id}"><b>${r.fare} جنيه</b> - ${r.km} كم${r.schedAt ? ` <span class="badge">مجدولة ${new Date(r.schedAt).toLocaleString('ar-EG', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}</span>` : ''} ${r.away != null ? `<span class="badge">بعيد عنك ${r.away} كم</span>` : ''} <span class="badge">${r.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'}</span>${r.toText ? '<br>' + r.toText : ''}<br>الراكب: ${r.riderName}<button onclick="accept('${r.id}')">اقبل الرحلة</button><button class="light" onclick="decline('${r.id}')">تجاهل</button></div>`).join('');
+      if (fresh.length) pendingScroll = fresh[0].id;
+    } else {
+      h += `<div class="card" id="noreq"><b>مفيش طلبات دلوقتي</b><br>أول ما يجيلك طلب في نوع عربيتك هيظهر هنا على طول.</div>`;
+    }
+  } else {
+    h += `<div class="card" id="noreq"><b>الاستقبال مقفول</b><br>${noPush ? 'فعّل الإشعارات الأول علشان تقدر تشغّل الاستقبال.' : 'دوس «ابدأ الاستقبال» فوق علشان الطلبات توصلك.'}</div>`;
+  }
+  h += `<div class="card">${VTN[me.vehicleType] || ''} • ${me.car} ${me.color || ''} • ${me.plate}<br>المحفظة: ${M(me.wallet)} جنيه</div>`;
   const paidNow = Math.round(((me.wallet || 0) - (me.trialCredit || 0)) * 2) / 2;
   if (!me.freeRidesLeft && paidNow < MINW) return p.innerHTML = h + `<div class="card"><b>خلصت رحلاتك المجانية</b><br>علشان تستقبل طلبات تاني لازم يكون في محفظتك ${MINW} جنيه مشحونين على الأقل. الرصيد التجريبي (${M(me.trialCredit || 0)} جنيه) مش بيتحسب في الحد ده. رصيدك المشحون دلوقتي ${M(paidNow)} جنيه.<br>أول شحن لازم ${MINFIRST} جنيه على الأقل، والشحن بيتم من إدارة رايدو.<br><span class="hint">ابعت طلب الشحن وهنشحنهولك في أقرب وقت.</span></div>` + topupBtn(me);
   if ((me.wallet || 0) < MINW) return p.innerHTML = h + `<div class="card"><b>لازم تشحن محفظتك الأول</b><br>المحفظة لازم يكون فيها ${MINW} جنيه على الأقل قبل ما تستقبل طلبات، وأول شحن لازم ${MINFIRST} جنيه على الأقل. رصيدك دلوقتي ${M(me.wallet)} جنيه.<br><span class="hint">الشحن بيتم من إدارة رايدو.</span></div>` + topupBtn(me);
   if ((me.pausedUntil || 0) > Date.now()) h += `<div class="card" style="border:2px solid #b3261e"><b>استقبالك متوقف مؤقتاً</b><br>لغيت أكتر من 5 طلبات، فاتوقف الاستقبال ساعة. تقدر ترجع بعد ${Math.max(1, Math.ceil((me.pausedUntil - Date.now()) / 60000))} دقيقة.</div>`;
-  const noPush = (me.pushCount === 0);
   if (noPush) h += pushCard();
-  else h += `<button class="${me.online ? 'red' : ''}" onclick="toggle()">${me.online ? 'أوقف الاستقبال' : 'ابدأ استقبال الرحلات'}</button>`;
   if (!noPush && me.online) h += `<div class="card" style="border:2px solid #2f7d5f"><b>أنت أونلاين والإشعارات شغالة ✓</b><br>أي طلب في نوع عربيتك هيوصلك إشعار بصوت، حتى لو التطبيق مقفول أو الشاشة مقفولة.<br><button class="light" onclick="testPush()">جرّب الإشعار</button></div>`;
-  if (me.online) { if (pos) await api('/api/driver/location', 'POST', pos).catch(() => {}); let list = []; try { list = await api('/api/rides/open'); } catch (e) { h += `<div class="card">${e.message}</div>`; }
-    const fresh = list.filter(r => !seen.has(r.id)); list.forEach(r => seen.add(r.id));
-    if (list.length) { startAlarm(fresh.length ? fresh[0].id : list[0].id); } else stopAlarm();
-    h += list.length ? list.map(r => `<div class="card"><b>${r.fare} جنيه</b> - ${r.km} كم${r.schedAt ? ` <span class="badge">مجدولة ${new Date(r.schedAt).toLocaleString('ar-EG', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}</span>` : ''} ${r.away != null ? `<span class="badge">بعيد عنك ${r.away} كم</span>` : ''} <span class="badge">${r.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'}</span>${r.toText ? '<br>' + r.toText : ''}<br>الراكب: ${r.riderName}<button onclick="accept('${r.id}')">اقبل الرحلة</button><button class="light" onclick="decline('${r.id}')">تجاهل</button></div>`).join('') : '<div class="card">مفيش طلبات دلوقتي...</div>'; }
   p.innerHTML = h;
+  if (pendingScroll) { const el = document.getElementById('req_' + pendingScroll); pendingScroll = null; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
 }
 async function askTopup() { try { await api('/api/complaints', 'POST', { text: 'طلب شحن محفظة الكابتن - الرصيد الحالي ' + ((sum && sum.wallet) || ((me && me.wallet) || 0)) + ' جنيه' }); if (sum) sum.topupPending = true; if (me) me.topupPending = true; alert('اتبعت طلب الشحن للإدارة.'); poll(); } catch (e) { alert(e.message); } }
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.href = '/index.html?out=1'; }
+let pendingScroll = null;
+function statusBar(noPush, online) {
+  const bell = noPush ? '\u{1F515}' : '\u{1F514}';
+  const bellTxt = noPush ? 'الإشعارات مقفولة' : 'الإشعارات شغالة';
+  return `<div class="card" id="statusbar" style="border:2px solid ${online ? '#2f7d5f' : '#4a5056'};display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <div style="flex:1;min-width:120px">
+      <div style="font-weight:800;font-size:17px">${online ? '\u{1F7E2} بتستقبل طلبات' : '\u26AA مش بتستقبل طلبات'}</div>
+      <div class="hint" style="margin:2px 0 0">${bell} ${bellTxt}</div>
+    </div>
+    <button onclick="bellTap()" aria-label="حالة الإشعارات" title="حالة الإشعارات" style="width:auto;min-width:54px;padding:12px;font-size:20px;background:${noPush ? '#4a5056' : '#256a50'}">${bell}</button>
+    <button onclick="toggle()" style="width:auto;min-width:134px;background:${online ? '#c0392b' : '#256a50'}">${online ? 'أوقف الاستقبال' : 'ابدأ الاستقبال'}</button>
+  </div>`;
+}
+function bellTap() { if (pushOn || (me && me.pushCount)) testPush(); else enablePush(); }
 async function toggle() { try { await api('/api/driver/online', 'POST', { online: !me.online }); } catch (e) { if (e.body && e.body.needPush) { pushOn = false; } else alert(e.message); } poll(); }
 async function accept(id) { stopAlarm(); try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
 async function act(a) { let rs; if (a === 'cancel') { rs = await askReason(); if (rs === null) return; } try { await api(`/api/rides/${cur.id}/${a}`, 'POST', a === 'cancel' ? { reason: rs } : undefined);  } catch (e) { alert(e.message); } poll(); }
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}));
 init();
 </script></body></html>
+
