@@ -137,7 +137,7 @@ function satButton(m) {
     b.type = 'button'; b.title = 'صور الأقمار الصناعية'; b.textContent = '🛰️';
     b.style.cssText = 'position:absolute;z-index:900;right:10px;bottom:28px;width:44px;height:44px;border-radius:12px;border:2px solid #2f7d5f;background:rgba(20,24,28,.82);color:#f4efe3;font-size:19px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0';
     let layer = null;
-    const pane = m.createPane('satpane'); pane.style.zIndex = 450; pane.style.pointerEvents = 'none';
+    const pane = m.createPane('satpane'); pane.style.zIndex = 250; pane.style.pointerEvents = 'none';
     const paint = on => { b.style.background = on ? '#2f7d5f' : 'rgba(20,24,28,.82)'; };
     const show = () => {
       if (!MBX) return;
