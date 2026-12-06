@@ -6,7 +6,7 @@
 <p class="sub">بعد كده هتفتح لوحة الإدارة بالباسورد ده من أي موبايل، من غير ما تطلب لينك من حد.</p>
 <div id="form">
   <label>الباسورد الجديد</label>
-  <input id="p1" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="٦ حروف على الأقل">
+  <input id="p1" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="6 حروف على الأقل">
   <label>اكتبه تاني</label>
   <input id="p2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="نفس الباسورد">
   <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="show" style="width:auto;margin:0" onchange="document.getElementById('p1').type=document.getElementById('p2').type=this.checked?'text':'password'"> وريني الباسورد</label>
@@ -23,7 +23,7 @@ const M = document.getElementById('msg');
 function say(t, bad) { M.className = bad ? 'err' : 'ok'; M.textContent = t; }
 async function save(btn) {
   const a = document.getElementById('p1').value.trim(), b = document.getElementById('p2').value.trim();
-  if (a.length < 6) return say('الباسورد لازم ٦ حروف على الأقل', 1);
+  if (a.length < 6) return say('الباسورد لازم 6 حروف على الأقل', 1);
   if (a !== b) return say('الباسوردين مش زي بعض', 1);
   btn.disabled = true;
   const r = await fetch('/api/admin/pass-set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: T, pass: a }) });
