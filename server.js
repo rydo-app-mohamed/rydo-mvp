@@ -106,7 +106,7 @@ function expireStaleRides() {
     if (x.status !== 'requested' || x.driverId) continue;
     const limit = x.schedAt ? Math.max(x.schedAt + 15 * 60000, x.created + 10 * 60000) : x.created + 10 * 60000;
     if (now <= limit) continue;
-    x.status = 'cancelled'; x.cancelledBy = 'system'; x.cancelReason = 'مفيش كابتن متاح'; x.cancelAt = now;
+    x.status = 'cancelled'; x.cancelledBy = 'system'; (x.tl = x.tl || []).push({ s: 'cancelled', t: x.cancelAt, by: 'system' }); x.cancelReason = 'مفيش كابتن متاح'; x.cancelAt = now;
     const d = dispatchFor(x.id); if (d && d.outcome === 'requested') { d.outcome = 'expired'; d.outcomeAt = now; }
     clearEscalation(x.id); changed++;
   }
@@ -318,6 +318,7 @@ const routes = {
     const pm = b.payment === 'vodafone' ? 'vodafone' : 'cash';
     const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), vehicleType: vtype, fareBefore: base, discount, loyalty: loy, fare: f, payment: pm, status: 'requested', schedAt, share: id() + id(), driverId: null, created: Date.now() };
     if (loy) u.loyaltyRedeemed = (u.loyaltyRedeemed || 0) + 1;
+    r.tl = [{ s: 'requested', t: r.created }];
     db.rides[r.id] = r; dispatchRec(r); save();
     const counts = { car: onlineOfType('car'), moto: onlineOfType('moto') };
     notifyRide(r, 'new'); armEscalation(r);
@@ -457,15 +458,15 @@ async function action(req, res, url) {
     const u = auth(req); const r = db.rides[m[1]]; if (!u || !r) return send(res, 404, {});
     const a = m[2];
     if (a === 'cancel') { if (u.id !== r.riderId && u.id !== r.driverId) return send(res, 403, {}); if (['completed', 'cancelled'].includes(r.status)) return send(res, 409, {}); if (u.id === r.riderId && r.status !== 'requested') { const b = await body(req); r.cancelReason = String(b.reason || '').slice(0, 100); const rc = Object.values(db.rides).filter(x => x.riderId === u.id && x.status === 'cancelled' && x.cancelledBy === 'rider' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (rc >= 3) { u.blockedUntil = Date.now() + 36e5; } } else if (u.id === r.driverId) { const b = await body(req); r.cancelReason = String(b.reason || '').slice(0, 100); }
-      clearEscalation(r.id); r.cancelledBy = u.id === r.riderId ? 'rider' : 'driver'; r.cancelAt = Date.now(); r.status = 'cancelled'; { const dC = dispatchFor(r.id); if (dC && dC.outcome === 'requested') { dC.outcome = r.cancelledBy === 'rider' ? 'rider-cancelled' : 'driver-cancelled'; dC.outcomeAt = Date.now(); } } if (u.id === r.driverId) { r.driverId = r.driverId; const dc = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'cancelled' && x.cancelledBy === 'driver' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (dc > 5) { u.pausedUntil = Date.now() + 36e5; u.online = false; } } }
+      clearEscalation(r.id); r.cancelledBy = u.id === r.riderId ? 'rider' : 'driver'; r.cancelAt = Date.now(); r.status = 'cancelled'; (r.tl = r.tl || []).push({ s: 'cancelled', t: r.cancelAt, by: u.id === r.riderId ? 'rider' : 'driver' }); { const dC = dispatchFor(r.id); if (dC && dC.outcome === 'requested') { dC.outcome = r.cancelledBy === 'rider' ? 'rider-cancelled' : 'driver-cancelled'; dC.outcomeAt = Date.now(); } } if (u.id === r.driverId) { r.driverId = r.driverId; const dc = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'cancelled' && x.cancelledBy === 'driver' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (dc > 5) { u.pausedUntil = Date.now() + 36e5; u.online = false; } } }
     else if (a === 'decline') { if (u.role !== 'driver') return send(res, 403, {}); r.declined = r.declined || []; if (!r.declined.includes(u.id)) { r.declined.push(u.id); const dD = dispatchFor(r.id); if (dD) dD.declines = (dD.declines || 0) + 1; } save(); return send(res, 200, { ok: true }); }
     else {
       if (u.role !== 'driver' || !u.approved) return send(res, 403, { error: 'غير مسموح' });
-      if (a === 'accept') { clearEscalation(r.id); if (paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); if (!gateOk(u)) return send(res, 403, { error: gateMsg(u) }); r.status = 'accepted'; r.driverId = u.id; const dA = dispatchFor(r.id); if (dA && dA.outcome === 'requested') { dA.outcome = 'accepted'; dA.outcomeAt = Date.now(); dA.acceptedBy = u.id; } }
+      if (a === 'accept') { clearEscalation(r.id); if (paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); if (!gateOk(u)) return send(res, 403, { error: gateMsg(u) }); r.status = 'accepted'; r.driverId = u.id; (r.tl = r.tl || []).push({ s: 'accepted', t: Date.now(), d: u.id }); const dA = dispatchFor(r.id); if (dA && dA.outcome === 'requested') { dA.outcome = 'accepted'; dA.outcomeAt = Date.now(); dA.acceptedBy = u.id; } }
       else if (r.driverId !== u.id) return send(res, 403, {});
-      else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
-      else if (a === 'start' && r.status === 'arrived') r.status = 'started';
-      else if (a === 'complete' && r.status === 'started') { r.status = 'completed'; r.done = Date.now(); const free = (u.freeRides || 0) > 0; r.freeRide = free; if (free) u.freeRides = u.freeRides - 1;
+      else if (a === 'arrived' && r.status === 'accepted') { r.status = 'arrived'; (r.tl = r.tl || []).push({ s: 'arrived', t: Date.now() }); }
+      else if (a === 'start' && r.status === 'arrived') { r.status = 'started'; (r.tl = r.tl || []).push({ s: 'started', t: Date.now() }); }
+      else if (a === 'complete' && r.status === 'started') { r.status = 'completed'; r.done = Date.now(); (r.tl = r.tl || []).push({ s: 'completed', t: r.done }); const free = (u.freeRides || 0) > 0; r.freeRide = free; if (free) u.freeRides = u.freeRides - 1;
         r.commission = free ? 0 : r05(r.fare * COMMISSION); r.net = +(r.fare - r.commission).toFixed(2);
         u.wallet = r05((u.wallet || 0) - r.commission);
         const fromTrial = Math.min(u.trialCredit || 0, r.commission); u.trialCredit = r05((u.trialCredit || 0) - fromTrial);
