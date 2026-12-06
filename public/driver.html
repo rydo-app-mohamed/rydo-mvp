@@ -86,6 +86,9 @@ async function enablePush() {
   } catch (e) { alert('مش قادر أفعل الإشعارات: ' + ((e && e.message) || e)); }
 }
 async function testPush() { try { const r = await api('/api/push/test', 'POST', {}); alert(r.sent ? 'اتبعت إشعار تجربة على الجهاز ده. لو مسمعتش صوت، اتأكد إن إشعارات الموقع مسموحة.' : 'مفيش جهاز مسجل للإشعارات. دوس «فعّل الإشعارات» الأول.'); } catch (e) { alert(e.message); } }
+function notifPrompt() {
+  return `<div class="card" id="notifprompt" style="border:2px solid #f0b429"><b>فعّل الإشعارات علشان الطلبات توصلك</b><br>من غير إشعارات مش هتعرف إن في طلب، والتطبيق مش هيسجلك مستعد للاستقبال. دوس الزرار مرة واحدة واسمح بالإشعارات.<br><button onclick="enablePush()">اسمح بالإشعارات</button></div>`;
+}
 function loud() { try { const a = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.45, 0.9].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.type = 'square'; o.frequency.value = 950; g.gain.value = 0.18; o.connect(g); g.connect(a.destination); o.start(a.currentTime + t); o.stop(a.currentTime + t + 0.28); }); } catch { } try { navigator.vibrate && navigator.vibrate([500, 200, 500, 200, 500]); } catch { } }
 function startAlarm(id) { if (alarmTimer && alarmFor === id) return; stopAlarm(); alarmFor = id; loud(); alarmTimer = setInterval(loud, 6000); }
 function stopAlarm() { if (alarmTimer) clearInterval(alarmTimer); alarmTimer = null; alarmFor = ''; }
@@ -110,7 +113,7 @@ async function poll() {
   rideMk.forEach(m => map.removeLayer(m)); rideMk = [];
   if (me.rejected) return p.innerHTML = '<div class="card"><b>تم رفض طلبك</b><br>اتواصل مع الإدارة لو عايز تعرف السبب أو تعيد التقديم.</div>';
   if (!me.approved) return p.innerHTML = '<div class="card"><b>حسابك مستني موافقة الإدارة</b><br>لما الإدارة توافق هيظهر زر استقبال الرحلات هنا لوحده. مش محتاج تعمل حاجة.</div>';
-  if (tab !== 'req') { try { sum = await api('/api/driver/summary'); if (tab === 'me') hist = await api('/api/rides/history'); } catch { } }
+  try { sum = await api('/api/driver/summary'); if (tab === 'me') hist = await api('/api/rides/history'); } catch { }
   if (tab === 'earn') return p.innerHTML = `<h2>أرباحي اليوم</h2><div class="card"><div class="kv"><span>عدد الرحلات</span><b>${sum.todayTrips}</b></div><div class="kv"><span>إجمالي الأجرة</span><b>${sum.todayGross} جنيه</b></div><div class="kv"><span>صافي ربحك ${sum.freeRidesLeft ? "(بدون عمولة)" : "(بعد عمولة ١٥٪)"}</span><b>${M(sum.todayNet)} جنيه</b></div><div class="kv"><span>تقييمك</span><b>${sum.rating ? '★' + sum.rating + ' (' + sum.ratingCount + ')' : 'لسه مفيش'}</b></div></div>`;
   if (tab === 'wal') return p.innerHTML = `<h2>محفظتي</h2><div class="card"><div class="kv"><span>الرصيد الحالي</span><b>${M(sum.wallet)} جنيه</b></div>${sum.trialCredit ? `<div class="kv"><span>منها رصيد تجريبي${sum.freeRidesLeft ? '' : ' (مش بيتحسب في حد الطلبات)'}</span><b>${M(sum.trialCredit)} جنيه</b></div>${sum.freeRidesLeft ? '' : `<div class="kv"><span>رصيدك المدفوع</span><b>${M(sum.paid)} جنيه</b></div>`}` : ''}${sum.freeRidesLeft ? `<div class="kv"><span>رحلات بدون عمولة</span><b>${sum.freeRidesLeft} من 5</b></div><p class="hint">أول 5 رحلات مكتملة من غير أي عمولة. بعدهم العمولة 15%.</p>` : ''}${sum.gateMsg ? `<p class="hint" style="color:#f0b429;font-weight:700">${sum.gateMsg}</p>` : ''}<p class="hint">أول شحن لمحفظتك لازم يكون ${sum.minFirstTopup || MINFIRST} جنيه على الأقل، وبعد كده ينفع أي مبلغ. رايدو بتخصم ١٥٪ من كل رحلة، ولو رصيدك المدفوع (غير التجريبي) قل عن ${sum.minWallet} جنيه مش هتوصلك طلبات جديدة. الشحن بيتم من الإدارة (محفظة تجريبية، مفيش فلوس حقيقية).</p>${topupBtn(sum)}</div><h3>السجل</h3>` + (sum.tx.map(x => `<div class="card kv"><span>${x.note}</span><b><span dir="ltr">${x.amount > 0 ? '+' : ''}${x.amount}</span> جنيه</b></div>`).join('') || '');
   if (tab === 'me') return p.innerHTML = `<h2>حسابي</h2><div class="card"><b>باسورد الحساب</b><p class="hint">تدخل برقم موبايلك والباسورد، من غير كود ولا رسالة.</p><button onclick="openSetPass()">${me.hasPass ? 'غيّر الباسورد' : 'اعمل باسورد'}</button></div><p class="hint"><a href="terms.html">الشروط والأحكام</a> | <a href="privacy.html">سياسة الخصوصية</a> | دعم: فيسبوك Rydo.Official</p><div class="card"><div style="display:flex;justify-content:center;margin-bottom:10px">${avatarHtml(me, 92)}</div><div style="display:flex;justify-content:center;margin-bottom:10px">${carThumbHtml(me, 84)}</div><div class="kv"><span>الاسم</span><b>${me.name}</b></div><div class="kv"><span>الموبايل</span><b>${me.phone}</b></div>${me.freeRidesLeft ? `<div class="kv"><span>عرض الكابتن الجديد</span><b>${me.freeRidesLeft} رحلات بدون عمولة</b></div>` : ''}${me.trialCredit ? `<div class="kv"><span>رصيد تجريبي</span><b>${M(me.trialCredit)} جنيه</b></div>` : ''}<div class="kv"><span>المركبة</span><b>${VTN[me.vehicleType]} ${me.car} ${me.color || ''}</b></div><div class="kv"><span>اللوحة</span><b>${me.plate}</b></div><div class="kv"><span>التقييم</span><b>${me.rating ? '★' + me.rating : '—'}</b></div></div><h3>آخر رحلاتي</h3>` + (hist.map(x => `<div class="card">${x.status === 'completed' ? 'خلصت' : 'اتلغت'} - ${x.km} كم - ${x.fare} جنيه ${x.rating ? '★' + x.rating : ''}</div>`).join('') || '<div class="card">مفيش رحلات لسه.</div>') + `<button class="sec" onclick="logout()">تسجيل خروج</button>`;
@@ -121,7 +124,9 @@ async function poll() {
       chatCard(cur, 'driver') + (next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : '') + `<button class="red" onclick="act('cancel')">إلغاء</button>`; return;
   }
   const noPush = (me.pushCount === 0);
-  let h = statusBar(noPush, !!me.online);
+  let h = '';
+  if (noPush) h += notifPrompt();
+  h += statusCard(noPush, !!me.online);
   let list = [];
   if (me.online) {
     if (pos) await api('/api/driver/location', 'POST', pos).catch(() => {});
@@ -137,29 +142,41 @@ async function poll() {
   } else {
     h += `<div class="card" id="noreq"><b>الاستقبال مقفول</b><br>${noPush ? 'فعّل الإشعارات الأول علشان تقدر تشغّل الاستقبال.' : 'دوس «ابدأ الاستقبال» فوق علشان الطلبات توصلك.'}</div>`;
   }
-  h += `<div class="card">${VTN[me.vehicleType] || ''} • ${me.car} ${me.color || ''} • ${me.plate}<br>المحفظة: ${M(me.wallet)} جنيه</div>`;
   const paidNow = Math.round(((me.wallet || 0) - (me.trialCredit || 0)) * 2) / 2;
   if (!me.freeRidesLeft && paidNow < MINW) return p.innerHTML = h + `<div class="card"><b>خلصت رحلاتك المجانية</b><br>علشان تستقبل طلبات تاني لازم يكون في محفظتك ${MINW} جنيه مشحونين على الأقل. الرصيد التجريبي (${M(me.trialCredit || 0)} جنيه) مش بيتحسب في الحد ده. رصيدك المشحون دلوقتي ${M(paidNow)} جنيه.<br>أول شحن لازم ${MINFIRST} جنيه على الأقل، والشحن بيتم من إدارة رايدو.<br><span class="hint">ابعت طلب الشحن وهنشحنهولك في أقرب وقت.</span></div>` + topupBtn(me);
   if ((me.wallet || 0) < MINW) return p.innerHTML = h + `<div class="card"><b>لازم تشحن محفظتك الأول</b><br>المحفظة لازم يكون فيها ${MINW} جنيه على الأقل قبل ما تستقبل طلبات، وأول شحن لازم ${MINFIRST} جنيه على الأقل. رصيدك دلوقتي ${M(me.wallet)} جنيه.<br><span class="hint">الشحن بيتم من إدارة رايدو.</span></div>` + topupBtn(me);
   if ((me.pausedUntil || 0) > Date.now()) h += `<div class="card" style="border:2px solid #b3261e"><b>استقبالك متوقف مؤقتاً</b><br>لغيت أكتر من 5 طلبات، فاتوقف الاستقبال ساعة. تقدر ترجع بعد ${Math.max(1, Math.ceil((me.pausedUntil - Date.now()) / 60000))} دقيقة.</div>`;
   if (noPush) h += pushCard();
-  if (!noPush && me.online) h += `<div class="card" style="border:2px solid #2f7d5f"><b>أنت أونلاين والإشعارات شغالة ✓</b><br>أي طلب في نوع عربيتك هيوصلك إشعار بصوت، حتى لو التطبيق مقفول أو الشاشة مقفولة.<br><button class="light" onclick="testPush()">جرّب الإشعار</button></div>`;
   p.innerHTML = h;
   if (pendingScroll) { const el = document.getElementById('req_' + pendingScroll); pendingScroll = null; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
 }
 async function askTopup() { try { await api('/api/complaints', 'POST', { text: 'طلب شحن محفظة الكابتن - الرصيد الحالي ' + ((sum && sum.wallet) || ((me && me.wallet) || 0)) + ' جنيه' }); if (sum) sum.topupPending = true; if (me) me.topupPending = true; alert('اتبعت طلب الشحن للإدارة.'); poll(); } catch (e) { alert(e.message); } }
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.href = '/index.html?out=1'; }
 let pendingScroll = null;
-function statusBar(noPush, online) {
+let hideMoney = false;
+try { hideMoney = localStorage.getItem('rydo_hide_money') === '1'; } catch { }
+function toggleMoney() { hideMoney = !hideMoney; try { localStorage.setItem('rydo_hide_money', hideMoney ? '1' : '0'); } catch { } poll(); }
+function money(v) { return hideMoney ? '\u2022\u2022\u2022' : (M(v) + ' \u062c\u0646\u064a\u0647'); }
+function statusCard(noPush, online) {
   const bell = noPush ? '\u{1F515}' : '\u{1F514}';
-  const bellTxt = noPush ? 'الإشعارات مقفولة' : 'الإشعارات شغالة';
-  return `<div class="card" id="statusbar" style="border:2px solid ${online ? '#2f7d5f' : '#4a5056'};display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-    <div style="flex:1;min-width:120px">
-      <div style="font-weight:800;font-size:15px;white-space:nowrap">${online ? '\u{1F7E2} بتستقبل طلبات' : '\u26AA مش بتستقبل طلبات'}</div>
-      <div class="hint" style="margin:2px 0 0;font-size:12px;white-space:nowrap">${bell} ${bellTxt}</div>
+  const wallet = sum ? sum.wallet : (me ? me.wallet : 0);
+  const net = sum ? sum.todayNet : 0;
+  return `<div class="card" id="statusbar" style="border:2px solid ${online ? '#2f7d5f' : '#4a5056'}">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <div style="flex:1;min-width:88px">
+        <div style="font-weight:800;font-size:15px;white-space:nowrap">${online ? '\u{1F7E2} بتستقبل طلبات' : '\u26AA مش بتستقبل طلبات'}</div>
+        <div class="hint" style="margin:2px 0 0;font-size:12px;white-space:nowrap">${bell} ${noPush ? 'الإشعارات مقفولة' : 'الإشعارات شغالة'}</div>
+      </div>
+      <button onclick="bellTap()" aria-label="حالة الإشعارات" title="حالة الإشعارات" style="width:auto;min-width:44px;padding:9px;font-size:18px;background:${noPush ? '#4a5056' : '#256a50'}">${bell}</button>
+      ${noPush
+        ? `<button onclick="enablePush()" style="width:auto;min-width:118px;background:#256a50">فعّل الإشعارات</button>`
+        : `<button onclick="toggle()" style="width:auto;min-width:118px;background:${online ? '#c0392b' : '#256a50'}">${online ? 'أوقف الاستقبال' : 'ابدأ الاستقبال'}</button>`}
     </div>
-    <button onclick="bellTap()" aria-label="حالة الإشعارات" title="حالة الإشعارات" style="width:auto;min-width:54px;padding:12px;font-size:20px;background:${noPush ? '#4a5056' : '#256a50'}">${bell}</button>
-    <button onclick="toggle()" style="width:auto;min-width:134px;background:${online ? '#c0392b' : '#256a50'}">${online ? 'أوقف الاستقبال' : 'ابدأ الاستقبال'}</button>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:10px;border-top:1px solid #4a5056;padding-top:9px">
+      <div style="flex:1;font-size:15px"><span class="hint">المحفظة</span><br><b>${money(wallet)}</b></div>
+      <div style="flex:1;font-size:15px"><span class="hint">صافي ربح اليوم</span><br><b>${money(net)}</b></div>
+      <button onclick="toggleMoney()" style="width:auto;min-width:62px;padding:9px 10px;font-size:14px;background:#4a5056">${hideMoney ? 'إظهار' : 'إخفاء'}</button>
+    </div>
   </div>`;
 }
 function bellTap() { if (pushOn || (me && me.pushCount)) testPush(); else enablePush(); }
