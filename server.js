@@ -149,8 +149,9 @@ async function persistLoop() {
 async function initDb() { // runs before listen: Neon, when configured, is the source of truth; otherwise data.json seeds it
   if (!DBURL) { console.log('persistence: local data.json only (no DATABASE_URL)'); return; }
   let lastErr;
-  for (let i = 0; i < 5; i++) { // a suspended free compute can take seconds to wake; retry before giving up
-    try { await sql('SELECT 1'); lastErr = null; break; } catch (e) { lastErr = e; console.log('neon not ready (' + e.message + '), retry ' + (i + 1) + '/5'); await new Promise(r => setTimeout(r, 3000)); }
+  const waits = [2000, 4000, 8000, 16000, 30000, 30000]; // a suspended free compute can take up to a minute to wake
+  for (let i = 0; i <= waits.length; i++) {
+    try { await sql('SELECT 1'); lastErr = null; break; } catch (e) { lastErr = e; if (i < waits.length) { console.log('neon not ready (' + e.message + '), retry ' + (i + 1) + '/' + waits.length + ' in ' + waits[i] / 1000 + 's'); await new Promise(r => setTimeout(r, waits[i])); } }
   }
   if (lastErr) throw lastErr;
   await sql('CREATE TABLE IF NOT EXISTS rydo_state (id smallint PRIMARY KEY, data text NOT NULL, updated timestamptz NOT NULL DEFAULT now())');
@@ -635,7 +636,11 @@ function applyCaptainTrial() {
   });
   db.trialMigrated = true; save();
 }
-initDb().catch(e => { console.error('DB init failed, starting on local data.json:', e.message); neonOn = false; }).finally(() => {
+initDb().catch(e => {
+  // Never serve stale local data to captains and riders when Neon is configured: a ride or wallet answer from an old copy is worse than a boot that fails.
+  if (DBURL) { console.error('FATAL: neon unreachable after retries, refusing to start on local data.json:', e.message); process.exit(1); }
+  console.error('persistence: local data.json only (no DATABASE_URL):', e.message); neonOn = false;
+}).finally(() => {
   try { applyCaptainTrial(); } catch (e) { console.error('trial migration failed:', e.message); }
   try { Object.values(db.users).filter(u => u.role === 'driver' && u.online && !gateOk(u)).forEach(u => { u.online = false; }); save(); } catch (e) { console.error('online sweep failed:', e.message); }
   try { ensureVapid(); } catch (e) { console.error('push init failed:', e.message); }
