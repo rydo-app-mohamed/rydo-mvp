@@ -54,6 +54,8 @@ function ensureVapid() {
 const onlineOfType = t => Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected && u.online && u.vehicleType === t && gateOk(u) && !paused(u)).length;
 const pushLog = [];
 function logPush(o) { pushLog.push({ at: Date.now(), ...o }); if (pushLog.length > 40) pushLog.shift(); }
+const clientLog = [];
+function logClient(o) { clientLog.push({ at: Date.now(), ...o }); if (clientLog.length > 40) clientLog.shift(); }
 // ---- Dispatch reliability record: what happened to every request, so a lost rider can be explained ----
 const DISPATCH_CAP = 800;
 function dispatchFor(id) { return (db.dispatch || []).find(x => x.rideId === id); }
@@ -364,6 +366,8 @@ const routes = {
   'POST /api/push/off': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); db.push = db.push || {}; db.push[u.id] = []; save(); send(res, 200, { ok: true }); },
   'POST /api/push/test': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const n = await pushToDriver(u, { title: 'إشعار تجربة من رايدو', body: 'لو الإشعار ده وصلك بصوت، يبقى كل حاجة شغالة', kind: 'test', tag: 'rydo-test', url: '/driver.html' }); send(res, 200, { sent: n }); },
   'GET /api/admin/pushlog': async (req, res) => { if (!keyOk(req)) return send(res, 401, {}); send(res, 200, { log: pushLog.slice(-25).reverse() }); },
+  'POST /api/clientlog': async (req, res) => { const b = await body(req); const e = b && b.e; if (e) { logClient({ u: String(b.u || '').slice(0, 80), m: String((e.m || '')).slice(0, 200), f: String((e.f || '')).slice(0, 80), l: +e.l || 0, s: String((e.s || '')).slice(0, 700) }); console.error('CLIENTERR', JSON.stringify(clientLog[clientLog.length - 1])); } send(res, 200, { ok: true }); },
+  'GET /api/admin/clientlog': async (req, res) => { if (!keyOk(req)) return send(res, 401, {}); send(res, 200, { log: clientLog.slice(-25).reverse() }); },
   'GET /api/admin/dispatch': async (req, res) => {
     if (!keyOk(req)) return send(res, 401, {});
     const q = new URL(req.url, 'http://x'), since = +(q.searchParams.get('since') || 0), limit = Math.min(500, +(q.searchParams.get('limit') || 300));
