@@ -64,6 +64,9 @@ async function pushCheck() {
     pushOn = !!sub && Notification.permission === 'granted';
   } catch { pushOn = false; }
 }
+function pushCard() {
+  return `<div class="card" style="border:2px solid #f0b429"><b>فعّل الإشعارات الأول علشان تقدر تستقبل طلبات</b><br>من غير إشعارات، الطلب بييجي وأنت مش شايفه، فالتطبيق مش هيسجلك أونلاين غير لما تسمح بالإشعارات. محتاج تدوس «اسمح» مرة واحدة بس.<br><span class="hint">لو معاك آيفون: لازم تضيف رايدو للشاشة الرئيسية من سفاري الأول (زر المشاركة ← «إضافة إلى الشاشة الرئيسية»)، وبعدها افتح رايدو من الأيقونة وفعّل الإشعارات من هنا، لأن iOS مش بيوصّل إشعارات للموقع وهو في تاب عادي.</span><br><button onclick="enablePush()">فعّل الإشعارات</button></div>`;
+}
 function b64ToBytes(b64) { const pad = '='.repeat((4 - b64.length % 4) % 4), raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/')); const out = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i); return out; }
 async function enablePush() {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -101,6 +104,7 @@ function setTab(t) { tab = t; poll(); }
 async function poll() {
   const p = diffPanel($('#panel'));
   try { me = await api('/api/me'); cur = await api('/api/rides/current'); } catch (e) { p.innerHTML = `<div class="card">${e.message}</div>`; return; }
+  if (me && me.online && ('Notification' in window) && Notification.permission !== 'granted') { try { await api('/api/driver/online', 'POST', { online: false }); me.online = false; } catch { } }
   ['req', 'earn', 'wal', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
   $('#map').style.display = tab === 'req' ? 'block' : 'none'; if (tab === 'req') map.invalidateSize();
   rideMk.forEach(m => map.removeLayer(m)); rideMk = [];
@@ -121,9 +125,10 @@ async function poll() {
   if (!me.freeRidesLeft && paidNow < MINW) return p.innerHTML = h + `<div class="card"><b>خلصت رحلاتك المجانية</b><br>علشان تستقبل طلبات تاني لازم يكون في محفظتك ${MINW} جنيه مشحونين على الأقل. الرصيد التجريبي (${M(me.trialCredit || 0)} جنيه) مش بيتحسب في الحد ده. رصيدك المشحون دلوقتي ${M(paidNow)} جنيه.<br>أول شحن لازم ${MINFIRST} جنيه على الأقل، والشحن بيتم من إدارة رايدو.<br><span class="hint">ابعت طلب الشحن وهنشحنهولك في أقرب وقت.</span></div>` + topupBtn(me);
   if ((me.wallet || 0) < MINW) return p.innerHTML = h + `<div class="card"><b>لازم تشحن محفظتك الأول</b><br>المحفظة لازم يكون فيها ${MINW} جنيه على الأقل قبل ما تستقبل طلبات، وأول شحن لازم ${MINFIRST} جنيه على الأقل. رصيدك دلوقتي ${M(me.wallet)} جنيه.<br><span class="hint">الشحن بيتم من إدارة رايدو.</span></div>` + topupBtn(me);
   if ((me.pausedUntil || 0) > Date.now()) h += `<div class="card" style="border:2px solid #b3261e"><b>استقبالك متوقف مؤقتاً</b><br>لغيت أكتر من 5 طلبات، فاتوقف الاستقبال ساعة. تقدر ترجع بعد ${Math.max(1, Math.ceil((me.pausedUntil - Date.now()) / 60000))} دقيقة.</div>`;
-  h += `<button class="${me.online ? 'red' : ''}" onclick="toggle()">${me.online ? 'أوقف الاستقبال' : 'ابدأ استقبال الرحلات'}</button>`;
-  if (me.online && !pushOn) h += `<div class="card" style="border:2px solid #f0b429"><b>فعّل الإشعارات علشان تلحق الطلبات</b><br>لما يجي طلب هيوصلك إشعار بصوت حتى لو التطبيق مقفول أو الشاشة مقفولة. محتاج تدوس «اسمح» مرة واحدة بس.<br><button onclick="enablePush()">فعّل الإشعارات</button></div>`;
-  if (me.online && pushOn) h += `<div class="card"><div class="kv"><span>إشعارات الطلبات</span><b>شغالة ✓</b></div><button class="light" onclick="testPush()">جرّب الإشعار</button></div>`;
+  const noPush = (me.pushCount === 0);
+  if (noPush) h += pushCard();
+  else h += `<button class="${me.online ? 'red' : ''}" onclick="toggle()">${me.online ? 'أوقف الاستقبال' : 'ابدأ استقبال الرحلات'}</button>`;
+  if (!noPush && me.online) h += `<div class="card" style="border:2px solid #2f7d5f"><b>أنت أونلاين والإشعارات شغالة ✓</b><br>أي طلب في نوع عربيتك هيوصلك إشعار بصوت، حتى لو التطبيق مقفول أو الشاشة مقفولة.<br><button class="light" onclick="testPush()">جرّب الإشعار</button></div>`;
   if (me.online) { if (pos) await api('/api/driver/location', 'POST', pos).catch(() => {}); let list = []; try { list = await api('/api/rides/open'); } catch (e) { h += `<div class="card">${e.message}</div>`; }
     const fresh = list.filter(r => !seen.has(r.id)); list.forEach(r => seen.add(r.id));
     if (list.length) { startAlarm(fresh.length ? fresh[0].id : list[0].id); } else stopAlarm();
@@ -132,7 +137,7 @@ async function poll() {
 }
 async function askTopup() { try { await api('/api/complaints', 'POST', { text: 'طلب شحن محفظة الكابتن - الرصيد الحالي ' + ((sum && sum.wallet) || ((me && me.wallet) || 0)) + ' جنيه' }); if (sum) sum.topupPending = true; if (me) me.topupPending = true; alert('اتبعت طلب الشحن للإدارة.'); poll(); } catch (e) { alert(e.message); } }
 function logout() { localStorage.removeItem(TK); localStorage.removeItem(PK); location.href = '/index.html?out=1'; }
-async function toggle() { try { await api('/api/driver/online', 'POST', { online: !me.online }); } catch (e) { alert(e.message); } poll(); }
+async function toggle() { try { await api('/api/driver/online', 'POST', { online: !me.online }); } catch (e) { if (e.body && e.body.needPush) { pushOn = false; } else alert(e.message); } poll(); }
 async function accept(id) { stopAlarm(); try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
 async function act(a) { let rs; if (a === 'cancel') { rs = await askReason(); if (rs === null) return; } try { await api(`/api/rides/${cur.id}/${a}`, 'POST', a === 'cancel' ? { reason: rs } : undefined);  } catch (e) { alert(e.message); } poll(); }
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}));

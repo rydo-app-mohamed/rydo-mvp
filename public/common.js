@@ -22,7 +22,7 @@ async function api(p, method = 'GET', data, retried) {
   try { r = await fetch(p, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + TOKEN }, body: data ? JSON.stringify(data) : undefined }); }
   catch (e) { throw new Error('مفيش اتصال بالسيرفر، حاول تاني'); }
   if (r.status === 401 && !retried && await reRegister()) return api(p, method, data, true);
-  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || (r.status === 401 ? 'انتهت الجلسة، ادخل تاني' : 'حصلت مشكلة')); e.status = r.status; throw e; } return j;
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || (r.status === 401 ? 'انتهت الجلسة، ادخل تاني' : 'حصلت مشكلة')); e.status = r.status; e.body = j; throw e; } return j;
 }
 const FAYOUM = [29.3084, 30.8428];
 let MBX = ''; const cfgP = fetch('/api/config').then(r => r.json()).then(j => { MBX = j.mapboxToken || ''; return j; }).catch(() => ({}));

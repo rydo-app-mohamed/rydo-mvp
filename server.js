@@ -72,7 +72,7 @@ async function pushToDriver(u, payload) {
   const subs = (db.push && db.push[u.id]) || []; let ok = 0;
   for (const s of subs.slice()) {
     try { const rr = await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: 240, urgency: 'high' }); ok++; logPush({ to: u.id, kind: payload.kind, res: 'sent', status: (rr && rr.statusCode) || 201 }); recPush(payload.rideId, u.id, 'web', 'sent', (rr && rr.statusCode) || 201); }
-    catch (e) { const code = e && (e.statusCode || e.status); logPush({ to: u.id, kind: payload.kind, res: 'failed', status: code || 0, msg: String((e && e.message) || e).slice(0, 160) }); recPush(payload.rideId, u.id, 'web', 'failed', code || 0); if (code === 404 || code === 410) { db.push[u.id] = (db.push[u.id] || []).filter(x => x.endpoint !== s.endpoint); save(); } else console.log('push failed', u.id, code || (e && e.message)); }
+    catch (e) { const code = e && (e.statusCode || e.status); logPush({ to: u.id, kind: payload.kind, res: 'failed', status: code || 0, msg: String((e && e.message) || e).slice(0, 160) }); recPush(payload.rideId, u.id, 'web', 'failed', code || 0); if (code === 404 || code === 410) { db.push[u.id] = (db.push[u.id] || []).filter(x => x.endpoint !== s.endpoint); if (!db.push[u.id].length && u.online) u.online = false; save(); } else console.log('push failed', u.id, code || (e && e.message)); }
   }
   return ok;
 }
@@ -88,6 +88,16 @@ function notifyRide(ride, kind) {
   return targets.length;
 }
 // Every request that nobody accepted is closed and stamped on the server, whether or not any app is open.
+function dropUnreachableOnline() {
+  let changed = 0;
+  for (const u of Object.values(db.users || {})) {
+    if (u.role !== 'driver' || !u.online) continue;
+    if (((db.push && db.push[u.id]) || []).length) continue;
+    u.online = false; u.offlineReason = 'no-push'; changed++;
+  }
+  if (changed) save();
+  return changed;
+}
 function expireStaleRides() {
   const now = Date.now(); let changed = 0;
   for (const x of Object.values(db.rides || {})) {
@@ -101,8 +111,8 @@ function expireStaleRides() {
   if (changed) save();
   return changed;
 }
-setInterval(() => { try { expireStaleRides(); } catch (e) { console.error('expire sweep failed:', e.message); } }, 30000);
-setTimeout(() => { try { expireStaleRides(); } catch (e) { console.error('expire sweep failed:', e.message); } }, 2000); // and once right after boot, for rides that aged out while the server was down
+setInterval(() => { try { expireStaleRides(); dropUnreachableOnline(); } catch (e) { console.error('expire sweep failed:', e.message); } }, 30000);
+setTimeout(() => { try { expireStaleRides(); dropUnreachableOnline(); } catch (e) { console.error('expire sweep failed:', e.message); } }, 2000); // and once right after boot, for rides that aged out while the server was down
 const escTimers = {};
 function armEscalation(ride) {
   clearTimeout(escTimers[ride.id]);
@@ -328,7 +338,8 @@ const routes = {
       .map(r => ({ ...r, away: near ? +km(near, r.from).toFixed(1) : null })).sort((a, b) => (a.away ?? 0) - (b.away ?? 0));
     send(res, 200, list);
   },
-  'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); if (b.online && paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (b.online && !gateOk(u)) return send(res, 403, { error: gateMsg(u) }); u.online = !!b.online; save();
+  'POST /api/driver/online': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); if (b.online && paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (b.online && !gateOk(u)) return send(res, 403, { error: gateMsg(u) });
+    if (b.online && !((db.push && db.push[u.id]) || []).length) return send(res, 403, { error: 'فعّل الإشعارات الأول: من غيرها الطلب بييجي وأنت مش شايفه، فمش هنسجلك أونلاين غير لما تسمح بيها.', needPush: true }); u.online = !!b.online; save();
     if (u.online) Object.values(db.rides).filter(r => r.status === 'requested' && r.vehicleType === u.vehicleType && !(r.declined || []).includes(u.id)).forEach(r => notifyRide(r, 'new'));
     send(res, 200, pub(u)); },
   'POST /api/driver/location': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const b = await body(req); u.loc = { lat: b.lat, lng: b.lng, t: Date.now() }; send(res, 200, { ok: true }); },
@@ -429,7 +440,7 @@ const routes = {
 };
 const pauseMsg = u => 'اتوقف استقبالك للطلبات ساعة لأنك لغيت أكتر من 5 طلبات. تقدر ترجع بعد ' + Math.max(1, Math.ceil(((u.pausedUntil || 0) - Date.now()) / 60000)) + ' دقيقة';
 const paused = u => (u.pausedUntil || 0) > Date.now();
-const pub = u => ({ topupPending: (db.complaints || []).some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')), pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: r05(u.wallet), trialCredit: r05(u.trialCredit || 0), freeRidesLeft: u.freeRides || 0, rejected: u.rejected, completedRides: u.role === 'rider' ? completedCount(u) : 0, loyaltyAvailable: loyaltyReady(u), hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash), hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
+const pub = u => ({ pushCount: ((db.push && db.push[u.id]) || []).length, topupPending: (db.complaints || []).some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة')), pausedUntil: u.pausedUntil || 0, id: u.id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, car: u.car, plate: u.plate, color: u.color, vehicleType: u.vehicleType, loc: u.loc, wallet: r05(u.wallet), trialCredit: r05(u.trialCredit || 0), freeRidesLeft: u.freeRides || 0, rejected: u.rejected, completedRides: u.role === 'rider' ? completedCount(u) : 0, loyaltyAvailable: loyaltyReady(u), hasPass: !!(u.pass && u.pass.set && u.pass.salt && u.pass.hash), hasPhoto: !!u.photo, hasCarPhoto: !!u.carPhoto, rating: u.ratingCount ? +(u.ratingSum / u.ratingCount).toFixed(1) : null, ratingCount: u.ratingCount || 0 });
 const wd0 = r => { const d = r.driverId && db.users[r.driverId]; return { ...r, driver: d ? { id: d.id, hasPhoto: !!d.photo, hasCarPhoto: !!d.carPhoto, name: d.name, phone: d.phone, car: d.car, plate: d.plate, color: d.color, vehicleType: d.vehicleType, loc: d.loc, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null } : null }; };
 const withDriver = r => { const o = wd0(r); if (o.driver && o.driver.loc && ['accepted', 'arrived', 'started'].includes(o.status)) { const d = km(o.driver.loc, o.status === 'started' ? o.to : o.from) * 1.3; o.awayKm = +d.toFixed(1); o.etaMin = Math.max(1, Math.round(d / 30 * 60)); } return o; }; // ETA is a rough estimate: straight line x1.3 at 30 km/h
 

@@ -1,7 +1,7 @@
 const {spawn}=require('child_process');const TESTDB=require('path').join(__dirname,'.test-data.json');try{require('fs').unlinkSync(TESTDB)}catch{}
 const s=spawn('node',['server.js'],{env:{...process.env,PORT:3111,SEED_DEMO:'0',DB_FILE:TESTDB,ADMIN_HASH:require('crypto').createHash('sha256').update('rydo-admin').digest('hex')},cwd:__dirname});
 const A='http://localhost:3111';const f=async(p,m='GET',b,t,h={})=>{const r=await fetch(A+p,{method:m,headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{}),...h},body:b?JSON.stringify(b):undefined});return{s:r.status,j:await r.json().catch(()=>null)}};
-const ok=(c,n)=>{console.log((c?'PASS ':'FAIL ')+n);if(!c)process.exitCode=1};const AK={'x-admin-key':'rydo-admin'};
+const ok=(c,n)=>{console.log((c?'PASS ':'FAIL ')+n);if(!c)process.exitCode=1};const sub=async(t)=>{await f('/api/push/sub','POST',{subscription:{endpoint:'https://push.test/'+String(t).slice(0,10),keys:{p256dh:'BPtestkey',auth:'authkey'}}},t)};const goOnline=async(t)=>{await sub(t);return f('/api/driver/online','POST',{online:true},t)};const AK={'x-admin-key':'rydo-admin'};
 const img='data:image/jpeg;base64,/9j/4AAQSkZJRg==';const docs={idFront:img,idBack:img,license:img};
 setTimeout(async()=>{try{
 ok((await f('/api/register','POST',{name:'x',phone:'01000000001',role:'rider'})).s===400,'signup without a password rejected');
@@ -32,7 +32,14 @@ for(const u of[d,m])await f(`/api/admin/drivers/${u.j.user.id}/approve`,'POST',n
 ok(d.j.user.wallet===100&&d.j.user.trialCredit===100&&d.j.user.freeRidesLeft===5,'new captain starts with 100 EGP trial credit and 5 commission-free rides');
 for(const u of[d,m])await f(`/api/admin/drivers/${u.j.user.id}/credit`,'POST',{amount:200},null,AK);
 ok((await f('/api/me','GET',null,dt)).j.wallet===300,'admin top-up reaches the wallet (100 trial + 200 paid)');
-for(const t of[dt,mt]){await f('/api/driver/online','POST',{online:true},t);await f('/api/driver/location','POST',from,t);}
+{const noDev=await f('/api/driver/online','POST',{online:true},dt);
+ ok(noDev.s===403&&noDev.j.needPush===true,'a captain with no push device cannot go online');
+ await sub(dt);
+ ok((await f('/api/driver/online','POST',{online:true},dt)).s===200,'with a push device registered he can go online');
+ await f('/api/push/off','POST',{},dt);
+ ok((await f('/api/driver/online','POST',{online:false},dt)).s===200,'he can go offline');
+ const after=await f('/api/me','GET',null,dt);ok(after.j.online===false,'he is offline after removing the device');}
+for(const t of[dt,mt]){await goOnline(t);await f('/api/driver/location','POST',from,t);}
 ok((await f('/api/rides/open','GET',null,mt)).j.length===0,'moto captain does not see car ride');
 ok((await f('/api/rides/open','GET',null,dt)).j.length===1,'car captain sees car ride');
 ok((await f(`/api/rides/${ride.j.id}/accept`,'POST',null,mt)).s===403,'moto captain cannot accept car ride');
@@ -43,7 +50,7 @@ for(const x of['arrived','start','complete'])ok((await f(`/api/rides/${ride.j.id
 {const cc2=await f('/api/rides/current','GET',null,rt);const av=await fetch(A+'/api/avatar/'+d.j.user.id);ok(av.status===200&&(av.headers.get('content-type')||'').startsWith('image/'),'captain avatar served as image');ok((await fetch(A+'/api/avatar/nope')).status===404,'avatar 404 for unknown id');const cp=await fetch(A+'/api/carphoto/'+d.j.user.id);ok(cp.status===200&&(cp.headers.get('content-type')||'').startsWith('image/'),'car photo served as image');ok(cur.j.driver.hasCarPhoto===true,'rider sees hasCarPhoto');const dd=await f('/api/admin/docs/'+d.j.user.id,'GET',null,null,AK);ok(dd.j.photo===img,'admin docs include profile photo');}
 const r2=await f('/api/rides','POST',{from,to,vehicleType:'moto'},rt);ok((await f('/api/rides/open','GET',null,mt)).j.length===1,'moto ride goes to moto captain');
 await f(`/api/rides/${r2.j.id}/accept`,'POST',null,mt);await f(`/api/rides/${r2.j.id}/arrived`,'POST',null,mt);await f(`/api/rides/${r2.j.id}/start`,'POST',null,mt);await f(`/api/rides/${r2.j.id}/complete`,'POST',null,mt);
-{const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);ok(q.j.share&&q.j.share.length>8,'ride has share token');const tr=await f('/api/track/'+q.j.share);ok(tr.s===200&&tr.j.status==='requested'&&!tr.j.driver,'public tracking works without login');ok((await f('/api/track/nope')).s===404,'bad track token 404');await f('/api/driver/online','POST',{online:true},dt);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},dt);await f(`/api/rides/${q.j.id}/accept`,'POST',null,dt);const cc=await f('/api/rides/current','GET',null,rt);ok(cc.j.etaMin>=1&&cc.j.awayKm>=0,'ETA and distance to captain');const dlog=await f('/api/admin/dispatch?since=0','GET',null,null,AK);
+{const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt);ok(q.j.share&&q.j.share.length>8,'ride has share token');const tr=await f('/api/track/'+q.j.share);ok(tr.s===200&&tr.j.status==='requested'&&!tr.j.driver,'public tracking works without login');ok((await f('/api/track/nope')).s===404,'bad track token 404');await goOnline(dt);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},dt);await f(`/api/rides/${q.j.id}/accept`,'POST',null,dt);const cc=await f('/api/rides/current','GET',null,rt);ok(cc.j.etaMin>=1&&cc.j.awayKm>=0,'ETA and distance to captain');const dlog=await f('/api/admin/dispatch?since=0','GET',null,null,AK);
 const drec=(dlog.j.records||[]).find(x=>x.rideId===q.j.id);
 ok(!!drec,'dispatch record exists for the request');
 ok(drec&&Array.isArray(drec.pushes)&&Array.isArray(drec.onlineMatching),'dispatch record carries matching captains and push results');
@@ -103,10 +110,10 @@ const dd=await f('/api/admin/docs/'+'x','GET',null,null,AK);ok(dd.s===200,'admin
 {const pc=await f('/api/register','POST',{name:'كنسل',phone:'01000000006',role:'driver',pass:'pass1234',car:'x',plate:'3',vehicleType:'car',docs,photo:img,carPhoto:img});
 await f(`/api/admin/drivers/${pc.j.user.id}/approve`,'POST',null,null,AK);await f(`/api/admin/drivers/${pc.j.user.id}/credit`,'POST',{amount:200},null,AK);
 const rr=await f('/api/register','POST',{name:'راكب٢',phone:'01000000007',role:'rider',pass:'pass1234'});const pt=pc.j.token,rt2=rr.j.token;let last;
-for(let i=1;i<=6;i++){const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt2);const a=await f(`/api/rides/${q.j.id}/accept`,'POST',null,pt);if(i<=5)ok(a.s===200,'captain accepts before pause #'+i);await f(`/api/rides/${q.j.id}/cancel`,'POST',{reason:'x'},pt);if(i===5)ok((await f('/api/driver/online','POST',{online:true},pt)).s===200,'5 cancels do not pause');}
+for(let i=1;i<=6;i++){const q=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt2);const a=await f(`/api/rides/${q.j.id}/accept`,'POST',null,pt);if(i<=5)ok(a.s===200,'captain accepts before pause #'+i);await f(`/api/rides/${q.j.id}/cancel`,'POST',{reason:'x'},pt);if(i===5)ok((await goOnline(pt)).s===200,'5 cancels do not pause');}
 const me2=await f('/api/me','GET',null,pt);ok(me2.j.pausedUntil>Date.now()+3500000,'6th cancel pauses captain ~1h');
 const q7=await f('/api/rides','POST',{from,to,vehicleType:'car'},rt2);const a7=await f(`/api/rides/${q7.j.id}/accept`,'POST',null,pt);ok(a7.s===403&&/5/.test(a7.j.error),'paused captain cannot accept');
-const on=await f('/api/driver/online','POST',{online:true},pt);ok(on.s===403,'paused captain cannot go online');}
+const on=await goOnline(pt);ok(on.s===403,'paused captain cannot go online');}
 {const r0=await fetch(A+'/api/admin/login-link',{method:'POST'});ok(r0.status===401,'login link needs the admin key');
 const r1=await fetch(A+'/api/admin/login-link',{method:'POST',headers:AK});const j1=await r1.json();
 ok(r1.status===200&&/\/admin-login\?t=[0-9a-f]{48}$/.test(j1.url),'admin can mint a one-time login link');
@@ -137,7 +144,7 @@ ok((await fetch(A+'/api/admin/pass-set',{method:'POST',headers:{'Content-Type':'
 ok((await fetch(A+'/admin-pass.html')).status===200,'passcode page is served');}
 {// loyalty: 5 completed rides earn a 10% discount on the next one, automatically
  const lr=await f('/api/register','POST',{name:'ولاء',phone:'01000000096',role:'rider',pass:'pass1234'});const lt=lr.j.token;
- await f('/api/driver/online','POST',{online:true},dt);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},dt);
+ await goOnline(dt);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},dt);
  for(let i=0;i<5;i++){const b=await f('/api/rides','POST',{from,to,vehicleType:'car'},lt);await f(`/api/rides/${b.j.id}/accept`,'POST',null,dt);await f(`/api/rides/${b.j.id}/arrived`,'POST',null,dt);await f(`/api/rides/${b.j.id}/start`,'POST',null,dt);await f(`/api/rides/${b.j.id}/complete`,'POST',null,dt);}
  const est=await f('/api/estimate','POST',{from,to:{lat:29.39162,lng:30.49765}},lt);ok(est.j.loyalty===true,'5 completed rides unlock the loyalty discount');
  const lb=await f('/api/rides','POST',{from,to:{lat:29.39162,lng:30.49765},vehicleType:'car'},lt);
@@ -158,7 +165,7 @@ ok((await fetch(A+'/admin-pass.html')).status===200,'passcode page is served');}
  const gd=await f('/api/register','POST',{name:'كابتن بوابة',phone:'01000000004',role:'driver',pass:'pass1234',car:'هوندا',plate:'77',color:'أسود',vehicleType:'moto',docs,photo:img,carPhoto:img});
  const gid=gd.j.user.id,gtok=gd.j.token;
  await f('/api/admin/drivers/'+gid+'/approve','POST',null,null,AK);
- await f('/api/driver/online','POST',{online:true},gtok);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},gtok);
+ await goOnline(gtok);await f('/api/driver/location','POST',{lat:29.31,lng:30.84},gtok);
  let firstAcc=null;
  for(let i=0;i<5;i++){const b=await f('/api/rides','POST',{from,to,vehicleType:'moto'},gt);const acc=await f('/api/rides/'+b.j.id+'/accept','POST',null,gtok);if(i===0)firstAcc=acc;await f('/api/rides/'+b.j.id+'/arrived','POST',null,gtok);await f('/api/rides/'+b.j.id+'/start','POST',null,gtok);await f('/api/rides/'+b.j.id+'/complete','POST',null,gtok);}
  ok(firstAcc&&firstAcc.s===200,'trial credit satisfies the gate while free rides remain');
@@ -169,7 +176,7 @@ ok((await fetch(A+'/admin-pass.html')).status===200,'passcode page is served');}
  const a6=await f('/api/rides/'+b6.j.id+'/accept','POST',null,gtok);
  ok(a6.s===403&&/خلصت رحلاتك المجانية/.test(a6.j.error||''),'accept is refused once free rides are used and paid balance is under 20');
  await f('/api/rides/'+b6.j.id+'/cancel','POST',null,gt);
- const on1=await f('/api/driver/online','POST',{online:true},gtok);
+ const on1=await goOnline(gtok);
  ok(on1.s===403&&/خلصت رحلاتك المجانية/.test(on1.j.error||''),'go-online is refused with the same gate message once the free rides are used');
  await f('/api/complaints','POST',{text:'طلب شحن محفظة الكابتن - الرصيد الحالي 100 جنيه'},gtok);
  ok((await f('/api/driver/summary','GET',null,gtok)).j.topupPending===true,'top-up request shows as pending');
