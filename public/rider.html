@@ -3,12 +3,12 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <header><span>رايدو</span><span id="who"></span></header>
-<div id="login" hidden><main><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p>
+<div id="login" hidden><main><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p><p id="sessionmsg" class="hint" hidden style="border:2px solid #f0b429;border-radius:10px;padding:8px;margin:8px 0"><b>جلستك انتهت على الجهاز ده.</b><br>ادخل برقمك والباسورد. ولو حسابك من غير باسورد، اطلب رابط باسورد من الإدارة على فيسبوك Rydo.Official وهتوصلك رسالة فيها رابط تكتب منه باسوردك.</p>
 <label>رقم الموبايل</label><input id="lphone" placeholder="01012345678" inputmode="numeric">
 <div id="passrow"><label>الباسورد</label><input id="lpass" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="الباسورد بتاعك">
 <button onclick="loginWithPass()">دخول</button>
 <button class="light" onclick="forgotPass()">نسيت الباسورد؟</button></div>
-<div id="firstpass" class="card" hidden><b>الحساب ده لسه مفيش له باسورد</b><p class="hint">اكتب باسورد جديد دلوقتي، وهيبقى هو باسورد حسابك من بعد كده.</p>
+<div id="firstpass" class="card" hidden><b>الحساب ده محتاج باسورد من الإدارة</b><p class="hint">مش هينفع تحط باسورد من هنا لوحدك. اطلب رابط باسورد من الإدارة على فيسبوك Rydo.Official، وهتوصلك رسالة فيها رابط تفتحه وتكتب منه باسوردك، وبعدها ادخل برقمك والباسورد عادي.</p>
 <label>الباسورد الجديد</label><input id="fp1" type="password" autocomplete="new-password" placeholder="6 حروف على الأقل">
 <label>اكتبه تاني</label><input id="fp2" type="password" autocomplete="new-password" placeholder="نفس الباسورد">
 <button onclick="saveFirstPass()">احفظ الباسورد وادخل</button><div id="fpm" class="hint"></div></div>
@@ -29,7 +29,7 @@ let qv = '', qres = [], qt = null, map, pin = {}, step = 'from', mk = {}, cur = 
 document.body.classList.add('has-tabs');
 async function init() {
   if (!TOKEN) { $('#login').hidden = false; return showSignup(); }
-  try { me = await api('/api/me'); if (needPass()) return showSetPass(); if (me.role !== 'rider') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; return $('#login').hidden = false; }
+  try { me = await api('/api/me'); if (needPass()) return showSetPass(); if (me.role !== 'rider') throw new Error('role'); $('#who').textContent = me.name; } catch { localStorage.removeItem(TK); TOKEN = null; const n = $('#sessionmsg'); if (n) n.hidden = false; return $('#login').hidden = false; }
   $('#app').hidden = false; map = mkMap('map');
   navigator.geolocation && navigator.geolocation.getCurrentPosition(p => map.setView([p.coords.latitude, p.coords.longitude], 15));
   map.on('click', e => { if (cur) return; setPin(step, e.latlng.lat, e.latlng.lng); if (step === 'from') step = 'to'; render(); });
