@@ -1,6 +1,6 @@
 <!doctype html><html lang="ar" dir="rtl" class="dark"><meta charset="utf-8"><meta name="color-scheme" content="only light"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>رايدو - كابتن</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.png"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="رايدو"><meta name="theme-color" content="#2b2f33">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9"><style>#app{display:flex;flex-direction:column}#app>#notices{order:1}#app>main{order:2}#app>#map{order:3;height:46vh}.card{box-sizing:border-box}#statusbar{position:relative;z-index:1}#statusbar button{margin-top:0}main>.card{position:relative}#app>main{padding-bottom:96px}</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="shared.css?v=9"><style>#app{display:flex;flex-direction:column}#app>#notices{order:1}#app>main{order:2}#app>#map{order:3;height:46vh}.card{box-sizing:border-box}#statusbar{position:relative;z-index:1}#statusbar button{margin-top:0}main>.card{position:relative}#app>main{padding-bottom:96px}body.riding #app>#map{order:0;height:56vh}body.riding #app>main{order:2;padding-top:6px}</style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <body class="dark"><header><span>رايدو - كابتن</span><span id="who"></span></header>
 <div id="login" hidden><main style="min-height:100vh"><div id="signin" class="card"><b>عندك حساب؟ ادخل برقمك</b><p class="hint">مش هتحتاج ترفع صور تاني ولا تسجل من الأول.</p>
@@ -43,6 +43,7 @@
 let seen = new Set(), tab = 'req', sum = null, hist = [], MINW = 20, MINFIRST = 100;
 const topupBtn = m => (m && m.topupPending) ? '<button class="light" disabled style="opacity:.65">طلب الشحن متبعت، مستني الإدارة</button>' : '<button onclick="askTopup()">اطلب شحن المحفظة من الإدارة</button>';
 let map, me, cur = null, myMk = null, rideMk = [], pos = null, docs = {}, color = 'أبيض', vtype = 'car';
+let MBTOK = '', routeLine = null;
 const COLORS = ['أبيض', 'أسود', 'فضي', 'أحمر', 'أزرق', 'أخضر'];
 function drawColors() { $('#colors').innerHTML = COLORS.map(c => `<div class="chip ${c === color ? 'on' : ''}" onclick="color='${c}';drawColors();sv()">${c}</div>`).join(''); sv(); }
 function setVt(t) { vtype = t; $('#vt_car').className = 'chip' + (t === 'car' ? ' on' : ''); $('#vt_moto').className = 'chip' + (t === 'moto' ? ' on' : ''); sv(); }
@@ -101,7 +102,7 @@ async function init() {
     if (myMk) myMk.setLatLng([pos.lat, pos.lng]); else { myMk = L.circleMarker([pos.lat, pos.lng], { radius: 9 }).addTo(map); map.setView([pos.lat, pos.lng], 14); } }, () => {}, { enableHighAccuracy: true });
   document.body.classList.add('has-tabs'); poll(); setInterval(poll, 3000); notices(); setInterval(notices, 30000);
 }
-fetch('/api/config').then(r=>r.json()).then(j=>{MINW = j.minWallet || 20; MINFIRST = j.minFirstTopup || 100;}); // auto-approval stays, but nothing tells the captain he is in a test build
+fetch('/api/config').then(r=>r.json()).then(j=>{MINW = j.minWallet || 20; MINFIRST = j.minFirstTopup || 100; MBTOK = j.mapboxToken || '';}); // auto-approval stays, but nothing tells the captain he is in a test build
 async function notices() { try { const n = await api('/api/notices'); $('#notices').innerHTML = n.map(x => `<div class="notice" style="margin:8px 14px">📢 ${x.text}</div>`).join(''); } catch { } }
 function setTab(t) { tab = t; poll(); }
 async function poll() {
@@ -110,6 +111,7 @@ async function poll() {
   if (me && me.online && ('Notification' in window) && Notification.permission === 'denied') { try { await api('/api/driver/online', 'POST', { online: false }); me.online = false; } catch { } }
   ['req', 'earn', 'wal', 'me'].forEach(t => $('#tb_' + t).className = t === tab ? 'on' : '');
   const showMap = tab === 'req' && !!cur;
+  if (!cur) { document.body.classList.remove('riding'); if (routeLine) { try { map.removeLayer(routeLine); } catch { } routeLine = null; } }
   $('#map').style.display = showMap ? 'block' : 'none';
   if (showMap) setTimeout(() => { try { map.invalidateSize(); } catch { } }, 250);
   rideMk.forEach(m => map.removeLayer(m)); rideMk = [];
@@ -119,12 +121,7 @@ async function poll() {
   if (tab === 'earn') return p.innerHTML = `<h2>أرباحي اليوم</h2><div class="card"><div class="kv"><span>عدد الرحلات</span><b>${sum.todayTrips}</b></div><div class="kv"><span>إجمالي الأجرة</span><b>${sum.todayGross} جنيه</b></div><div class="kv"><span>صافي ربحك ${sum.freeRidesLeft ? "(بدون عمولة)" : "(بعد عمولة ١٥٪)"}</span><b>${M(sum.todayNet)} جنيه</b></div><div class="kv"><span>تقييمك</span><b>${sum.rating ? '★' + sum.rating + ' (' + sum.ratingCount + ')' : 'لسه مفيش'}</b></div></div>`;
   if (tab === 'wal') return p.innerHTML = `<h2>محفظتي</h2><div class="card"><div class="kv"><span>الرصيد الحالي</span><b>${M(sum.wallet)} جنيه</b></div>${sum.trialCredit ? `<div class="kv"><span>منها رصيد تجريبي${sum.freeRidesLeft ? '' : ' (مش بيتحسب في حد الطلبات)'}</span><b>${M(sum.trialCredit)} جنيه</b></div>${sum.freeRidesLeft ? '' : `<div class="kv"><span>رصيدك المدفوع</span><b>${M(sum.paid)} جنيه</b></div>`}` : ''}${sum.freeRidesLeft ? `<div class="kv"><span>رحلات بدون عمولة</span><b>${sum.freeRidesLeft} من 5</b></div><p class="hint">أول 5 رحلات مكتملة من غير أي عمولة. بعدهم العمولة 15%.</p>` : ''}${sum.gateMsg ? `<p class="hint" style="color:#f0b429;font-weight:700">${sum.gateMsg}</p>` : ''}<p class="hint">أول شحن لمحفظتك لازم يكون ${sum.minFirstTopup || MINFIRST} جنيه على الأقل، وبعد كده ينفع أي مبلغ. رايدو بتخصم ١٥٪ من كل رحلة، ولو رصيدك المدفوع (غير التجريبي) قل عن ${sum.minWallet} جنيه مش هتوصلك طلبات جديدة. الشحن بيتم من الإدارة (محفظة تجريبية، مفيش فلوس حقيقية).</p>${topupBtn(sum)}</div><h3>السجل</h3>` + (sum.tx.map(x => `<div class="card kv"><span>${x.note}</span><b><span dir="ltr">${x.amount > 0 ? '+' : ''}${x.amount}</span> جنيه</b></div>`).join('') || '');
   if (tab === 'me') return p.innerHTML = `<h2>حسابي</h2><div class="card"><b>باسورد الحساب</b><p class="hint">تدخل برقم موبايلك والباسورد، من غير كود ولا رسالة.</p><button onclick="openSetPass()">${me.hasPass ? 'غيّر الباسورد' : 'اعمل باسورد'}</button></div><p class="hint"><a href="terms.html">الشروط والأحكام</a> | <a href="privacy.html">سياسة الخصوصية</a> | دعم: فيسبوك Rydo.Official</p><div class="card"><div style="display:flex;justify-content:center;margin-bottom:10px">${avatarHtml(me, 92)}</div><div style="display:flex;justify-content:center;margin-bottom:10px">${carThumbHtml(me, 84)}</div><div class="kv"><span>الاسم</span><b>${me.name}</b></div><div class="kv"><span>الموبايل</span><b>${me.phone}</b></div>${me.freeRidesLeft ? `<div class="kv"><span>عرض الكابتن الجديد</span><b>${me.freeRidesLeft} رحلات بدون عمولة</b></div>` : ''}${me.trialCredit ? `<div class="kv"><span>رصيد تجريبي</span><b>${M(me.trialCredit)} جنيه</b></div>` : ''}<div class="kv"><span>المركبة</span><b>${VTN[me.vehicleType]} ${me.car} ${me.color || ''}</b></div><div class="kv"><span>اللوحة</span><b>${me.plate}</b></div><div class="kv"><span>التقييم</span><b>${me.rating ? '★' + me.rating : '—'}</b></div></div><h3>آخر رحلاتي</h3>` + (hist.map(x => `<div class="card">${x.status === 'completed' ? 'خلصت' : 'اتلغت'} - ${x.km} كم - ${x.fare} جنيه ${x.rating ? '★' + x.rating : ''}</div>`).join('') || '<div class="card">مفيش رحلات لسه.</div>') + `<button class="sec" onclick="logout()">تسجيل خروج</button>`;
-  if (cur) {
-    rideMk = [L.marker([cur.from.lat, cur.from.lng]).addTo(map).bindTooltip('الراكب', { permanent: true }), L.marker([cur.to.lat, cur.to.lng]).addTo(map).bindTooltip('الوجهة', { permanent: true })];
-    const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'إنهاء الرحلة'] }[cur.status];
-    p.innerHTML = `<div class="card"><b>${cur.status === 'accepted' ? 'في الطريق للراكب' : ST[cur.status]}</b> ${cur.sos ? '<span class="badge" style="background:#c0392b;color:#fff">راكب بعت SOS</span>' : ''}<br>الراكب: ${cur.riderName} - <a href="tel:${cur.riderPhone}">${cur.riderPhone}</a><br>${cur.km} كم - ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})${cur.toText ? '<br>' + cur.toText : ''}</div>` +
-      chatCard(cur, 'driver') + (next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : '') + `<button class="red" onclick="act('cancel')">إلغاء</button>`; return;
-  }
+  if (cur) { return renderRideScreen(p); }
   const noPush = (me.pushCount === 0);
   let h = '';
   if (noPush) h += notifPrompt();
@@ -188,6 +185,48 @@ function statusCard(noPush, online) {
 }
 function bellTap() { if (pushOn || (me && me.pushCount)) testPush(); else enablePush(); }
 async function toggle() { try { await api('/api/driver/online', 'POST', { online: !me.online }); } catch (e) { if (e.body && e.body.needPush) { pushOn = false; } else alert(e.message); } poll(); }
+async function rideRoute(target) {
+  // draws the driving line to the current target and returns distance and ETA in minutes
+  try {
+    if (routeLine) { try { map.removeLayer(routeLine); } catch { } routeLine = null; }
+    const a = pos || cur.from;
+    if (MBTOK) {
+      const u = `https://api.mapbox.com/directions/v5/mapbox/driving/${a.lng},${a.lat};${target.lng},${target.lat}?geometries=geojson&overview=full&access_token=${MBTOK}`;
+      const j = await (await fetch(u)).json();
+      const rt = j.routes && j.routes[0];
+      if (rt && rt.geometry && rt.geometry.coordinates) {
+        const coords = rt.geometry.coordinates.map(c => [c[1], c[0]]);
+        routeLine = L.polyline(coords, { color: '#2f7d5f', weight: 6, opacity: 0.92 }).addTo(map);
+        try { map.fitBounds(routeLine.getBounds(), { padding: [36, 36] }); } catch { }
+        return { km: +(rt.distance / 1000).toFixed(1), min: Math.max(1, Math.round(rt.duration / 60)) };
+      }
+    }
+    const km = +(map.distance([a.lat, a.lng], [target.lat, target.lng]) / 1000).toFixed(1);
+    return { km: km, min: Math.max(1, Math.round(km * 2.2)) };
+  } catch { return null; }
+}
+async function renderRideScreen(p) {
+  document.body.classList.add('riding');
+  $('#map').style.display = 'block';
+  setTimeout(() => { try { map.invalidateSize(); } catch { } }, 200);
+  const toRider = cur.status === 'accepted' || cur.status === 'arrived';
+  const target = toRider ? cur.from : cur.to;
+  rideMk = [L.marker([cur.from.lat, cur.from.lng]).addTo(map).bindTooltip('الراكب', { permanent: true }),
+    L.marker([cur.to.lat, cur.to.lng]).addTo(map).bindTooltip('الوجهة', { permanent: true })];
+  const next = { accepted: ['arrived', 'وصلت للراكب'], arrived: ['start', 'ابدأ الرحلة'], started: ['complete', 'أنهي الرحلة'] }[cur.status];
+  const head = cur.status === 'accepted' ? 'في الطريق للراكب' : cur.status === 'arrived' ? 'وصلت للراكب' : cur.status === 'started' ? 'في الطريق للوجهة' : (ST[cur.status] || 'رحلة شغالة');
+  const eta = await rideRoute(target);
+  const etaTxt = eta ? `<span class="badge" style="background:#256a50;color:#fff">${eta.km} كم • ~${eta.min} دقيقة</span>` : '';
+  p.innerHTML = `<div class="card" id="navcard" style="border:2px solid #2f7d5f">
+      <div style="font-weight:800;font-size:17px">${head}</div>
+      <div style="margin-top:6px">${etaTxt} ${cur.sos ? '<span class="badge" style="background:#c0392b;color:#fff">راكب بعت SOS</span>' : ''}</div>
+      <div class="hint" style="margin-top:6px">${toRider ? 'الوجهة: مكان الراكب' : 'الوجهة: ' + (cur.toText || 'مكان نزول الراكب')}</div>
+      ${next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : ''}
+    </div>
+    <div class="card"><b>الراكب: ${cur.riderName}</b><br><a href="tel:${cur.riderPhone}">${cur.riderPhone}</a><br>${cur.km} كم - ${cur.fare} جنيه (${cur.payment === 'vodafone' ? 'فودافون كاش' : 'كاش'})${cur.toText ? '<br>' + cur.toText : ''}</div>` +
+    chatCard(cur, 'driver') + `<button class="red" onclick="act('cancel')">إلغاء</button>`;
+}
+
 async function accept(id) { stopAlarm(); try { await api(`/api/rides/${id}/accept`, 'POST'); } catch (e) { alert(e.message); } poll(); }
 async function act(a) { let rs; if (a === 'cancel') { rs = await askReason(); if (rs === null) return; } try { await api(`/api/rides/${cur.id}/${a}`, 'POST', a === 'cancel' ? { reason: rs } : undefined);  } catch (e) { alert(e.message); } poll(); }
 if ('serviceWorker' in navigator) {
