@@ -77,7 +77,7 @@ function glReady() {
 }
 // OSM roads the Mapbox basemap does not draw: trunk/primary/secondary/tertiary across the governorate,
 // loaded once when the map is at city zoom, drawn under the settlement labels. Town streets are a later tier.
-let osmP = null;
+let osmP = null, townP = null;
 function osmStreets(gm) {
   if (!gm || gm.getSource('osm-streets')) return;
   const put = data => {
@@ -101,6 +101,33 @@ function osmStreets(gm) {
   };
   const go = () => { try { if (gm.getZoom() < 11 || gm.getSource('osm-streets')) return; if (!osmP) osmP = fetch('/osm-streets.json').then(r => r.json()); osmP.then(put).catch(() => { }); } catch (e) { } };
   go(); try { gm.on('moveend', go); } catch (e) { }
+  // town streets (residential and the like): one 137 KB file for the six markaz towns, fetched only at street zoom
+  const goTown = () => {
+    try {
+      if (gm.getZoom() < 15 || gm.getSource('osm-town')) return;
+      if (!townP) townP = fetch('/streets-town.json').then(r => r.json());
+      townP.then(data => {
+        try {
+          if (gm.getSource('osm-town')) return;
+          const feats = [];
+          for (const w of data) {
+            const c = []; for (let i = 0; i < w.p.length; i += 2) c.push([w.p[i + 1], w.p[i]]);
+            if (c.length > 1) feats.push({ type: 'Feature', properties: { n: w.n }, geometry: { type: 'LineString', coordinates: c } });
+          }
+          gm.addSource('osm-town', { type: 'geojson', data: { type: 'FeatureCollection', features: feats } });
+          const layers = (gm.getStyle() || {}).layers || [];
+          const firstSym = layers.find(l => l.type === 'symbol');
+          const before = firstSym ? firstSym.id : undefined;
+          gm.addLayer({ id: 'osm-town-line', type: 'line', source: 'osm-town', minzoom: 15, layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': '#8d939b', 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1, 18, 2.6] } }, before);
+          gm.addLayer({ id: 'osm-town-label', type: 'symbol', source: 'osm-town', minzoom: 16,
+            layout: { 'symbol-placement': 'line', 'text-field': ['get', 'n'], 'text-font': ['Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 16, 9.5, 19, 12], 'symbol-spacing': 260, 'text-max-angle': 45, 'text-padding': 2 },
+            paint: { 'text-color': '#5b6169', 'text-halo-color': '#ffffff', 'text-halo-width': 1.3 } }, before);
+        } catch (e) { }
+      }).catch(() => { });
+    } catch (e) { }
+  };
+  goTown(); try { gm.on('moveend', goTown); } catch (e) { }
 }
 function mkMap(id) {
   const m = L.map(id).setView(FAYOUM, 13);
