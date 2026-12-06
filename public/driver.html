@@ -277,7 +277,7 @@ async function rideRoute(target, keepView) {
   try {
     const a = pos || cur.from;
     if (MBTOK) {
-      const u = `https://api.mapbox.com/directions/v5/mapbox/driving/${a.lng},${a.lat};${target.lng},${target.lat}?geometries=geojson&overview=full&access_token=${MBTOK}`;
+      const u = `https://api.mapbox.com/directions/v5/mapbox/driving/${a.lng},${a.lat};${target.lng},${target.lat}?geometries=geojson&overview=full&steps=true&access_token=${MBTOK}`;
       const j = await (await fetch(u)).json();
       const rt = j.routes && j.routes[0];
       if (rt && rt.geometry && rt.geometry.coordinates) {
