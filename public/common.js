@@ -30,16 +30,23 @@ let MBX = ''; const cfgP = fetch('/api/config').then(r => r.json()).then(j => { 
 function placeLabels(m) {
   if (!document.getElementById('plblcss')) { const st = document.createElement('style'); st.id = 'plblcss'; st.textContent = '.plbl{background:none;border:0}.plbl span{font-family:Cairo,sans-serif;font-weight:700;color:#2b2f33;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 4px #fff;white-space:nowrap;display:inline-block;transform-origin:center center;pointer-events:none}.plbl-city span{font-size:15px;font-weight:900}.plbl-town span,.plbl-markaz span{font-size:13px;font-weight:800}.plbl-village span,.plbl-hamlet span{font-size:11px}.plbl-neighbourhood span,.plbl-place span{font-size:11px;color:#4a5056}.plbl-street span{font-size:10px;color:#5a6169;font-weight:600}'; document.head.appendChild(st); }
   const g = L.layerGroup().addTo(m); let data = null, timer = null;
-  const Z = { city: 8, town: 10, markaz: 10, village: 11, hamlet: 13, neighbourhood: 13, place: 13, street: 15 };
+  const Z = { city: 8, town: 10, markaz: 10, village: 11, hamlet: 13, neighbourhood: 13, place: 13, street: 16 };
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   function draw() {
     if (!data) return;
     const z = m.getZoom(); let b = m.getBounds();
     if (Math.abs(b.getNorth() - b.getSouth()) < 1e-6) { const c = m.getCenter(); b = L.latLngBounds([c.lat - 0.12, c.lng - 0.12], [c.lat + 0.12, c.lng + 0.12]); } else { b = b.pad(0.12); }
-    g.clearLayers(); let n = 0;
-    for (let i = 0; i < data.length && n < 150; i++) {
+    g.clearLayers(); let n = 0; const placed = [];
+    for (let i = 0; i < data.length && n < 120; i++) {
       const p = data[i]; const need = Z[p.k] == null ? 14 : Z[p.k];
       if (z < need || !b.contains(L.latLng(p.lat, p.lng))) continue;
+      const pt = m.latLngToContainerPoint([p.lat, p.lng]);
+      const w = Math.min(150, String(p.n).length * (p.k === 'street' ? 5 : 6) + 8), h = p.k === 'street' ? 12 : 15;
+      const r = { x: pt.x - w / 2, y: pt.y - h / 2, w: w, h: h };
+      let clash = false;
+      for (let k = 0; k < placed.length; k++) { const q = placed[k]; if (r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h) { clash = true; break; } }
+      if (clash) continue;
+      placed.push(r);
       const rot = p.k === 'street' ? ' translate(-50%,-50%) rotate(' + (p.b || 0) + 'deg)' : ' translate(-50%,-50%)';
       L.marker([p.lat, p.lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'plbl plbl-' + p.k, html: '<span style="transform:' + rot + '">' + esc(p.n) + '</span>', iconSize: [1, 1], iconAnchor: [0, 0] }) }).addTo(g);
       n++;
