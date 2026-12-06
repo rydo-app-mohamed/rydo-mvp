@@ -118,9 +118,13 @@ img,a{-webkit-user-drag:none}
 /* admin panel on a phone: each table row becomes a card so nothing is squeezed */
 @media (max-width:560px){
   #out table{background:transparent}
-  #out table tr{display:block;background:#fff;border:1px solid var(--ln);border-radius:12px;margin:8px 0;padding:8px}
+  #out table tr{display:block;background:#fff;border:1px solid #d8d2c0;border-radius:12px;margin:8px 0;padding:10px}
   #out table tr:first-child{display:none}
-  #out table td{display:block;border:0;padding:2px 0;font-size:13px}
-  #out table td:last-child{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--ln)}
-  #out table td:last-child button{flex:1 1 auto;margin:0}
+  #out table td{display:block;border:0;padding:2px 0;font-size:13px;color:#1f2428;opacity:1}
+  #out table td b{color:#111}
+  #out table td .hint,#out table td span.hint{color:#5b666e;opacity:1}
+  #out table td:last-child{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #e2ddcd}
+  #out table td:last-child button{flex:1 1 auto;margin:0;color:#fff}
+  #out table td:last-child button.light{color:#1f2428;background:#fff}
 }
+#out .ph{display:inline-block;font-size:16px;font-weight:900;color:#111;letter-spacing:.4px;direction:ltr;unicode-bidi:embed}
