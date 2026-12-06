@@ -54,12 +54,25 @@ function ensureVapid() {
 const onlineOfType = t => Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected && u.online && u.vehicleType === t && gateOk(u) && !paused(u)).length;
 const pushLog = [];
 function logPush(o) { pushLog.push({ at: Date.now(), ...o }); if (pushLog.length > 40) pushLog.shift(); }
+// ---- Dispatch reliability record: what happened to every request, so a lost rider can be explained ----
+const DISPATCH_CAP = 800;
+function dispatchFor(id) { return (db.dispatch || []).find(x => x.rideId === id); }
+function dispatchRec(ride) {
+  const matching = Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected && u.online && u.vehicleType === ride.vehicleType && !paused(u));
+  const rec = { rideId: ride.id, t: ride.created || Date.now(), vehicleType: ride.vehicleType, fare: ride.fare, km: ride.km,
+    riderId: ride.riderId, onlineMatching: matching.map(u => u.id), gateBlocked: matching.filter(u => !gateOk(u)).map(u => u.id),
+    pushTargets: [], pushes: [], declines: 0, outcome: 'requested', outcomeAt: 0, acceptedBy: '', cancelledBy: '' };
+  db.dispatch = db.dispatch || []; db.dispatch.push(rec);
+  if (db.dispatch.length > DISPATCH_CAP) db.dispatch.splice(0, db.dispatch.length - DISPATCH_CAP);
+  return rec;
+}
+function recPush(rideId, driverId, ch, res, status) { const d = rideId && dispatchFor(rideId); if (d) { d.pushes.push({ id: driverId, ch, res, status, t: Date.now() }); } }
 async function pushToDriver(u, payload) {
-  if (!webpush) { logPush({ to: u.id, kind: payload.kind, res: 'webpush-missing' }); return 0; }
+  if (!webpush) { logPush({ to: u.id, kind: payload.kind, res: 'webpush-missing' }); recPush(payload.rideId, u.id, 'web', 'missing', 0); return 0; }
   const subs = (db.push && db.push[u.id]) || []; let ok = 0;
   for (const s of subs.slice()) {
-    try { const rr = await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: 240, urgency: 'high' }); ok++; logPush({ to: u.id, kind: payload.kind, res: 'sent', status: (rr && rr.statusCode) || 201 }); }
-    catch (e) { const code = e && (e.statusCode || e.status); logPush({ to: u.id, kind: payload.kind, res: 'failed', status: code || 0, msg: String((e && e.message) || e).slice(0, 160) }); if (code === 404 || code === 410) { db.push[u.id] = (db.push[u.id] || []).filter(x => x.endpoint !== s.endpoint); save(); } else console.log('push failed', u.id, code || (e && e.message)); }
+    try { const rr = await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: 240, urgency: 'high' }); ok++; logPush({ to: u.id, kind: payload.kind, res: 'sent', status: (rr && rr.statusCode) || 201 }); recPush(payload.rideId, u.id, 'web', 'sent', (rr && rr.statusCode) || 201); }
+    catch (e) { const code = e && (e.statusCode || e.status); logPush({ to: u.id, kind: payload.kind, res: 'failed', status: code || 0, msg: String((e && e.message) || e).slice(0, 160) }); recPush(payload.rideId, u.id, 'web', 'failed', code || 0); if (code === 404 || code === 410) { db.push[u.id] = (db.push[u.id] || []).filter(x => x.endpoint !== s.endpoint); save(); } else console.log('push failed', u.id, code || (e && e.message)); }
   }
   return ok;
 }
@@ -70,6 +83,7 @@ function notifyRide(ride, kind) {
   const title = kind === 'again' ? 'الرحلة لسه مستنية.. مفيش حد قبلها' : 'رحلة جديدة قريبة منك';
   const body = ride.fare + ' جنيه • ' + ride.km + ' كم' + (ride.toText ? ' • ' + ride.toText : '') + (ride.payment === 'vodafone' ? ' • فودافون كاش' : '');
   if (!targets.length) logPush({ ride: ride.id, kind, res: 'no-targets', online: onlineOfType(ride.vehicleType), subs: Object.values(db.users).filter(u => u.role === 'driver' && u.vehicleType === ride.vehicleType && ((db.push && db.push[u.id]) || []).length).map(u => ({ id: u.id, online: !!u.online, approved: !!u.approved, gate: gateOk(u), paused: paused(u), declined: (ride.declined || []).includes(u.id), subs: (db.push[u.id] || []).length })) });
+  const drec = dispatchFor(ride.id); if (drec) { if (kind === 'new') { drec.pushTargets = targets.map(u => u.id); drec.notifyAt = Date.now(); } else { drec.escalated = (drec.escalated || 0) + 1; drec.pushTargets = [...new Set([...(drec.pushTargets || []), ...targets.map(u => u.id)])]; } }
   targets.forEach(u => pushToDriver(u, { title, body, rideId: ride.id, kind, tag: 'rydo-ride-' + ride.id, url: '/driver.html' }).catch(() => {}));
   return targets.length;
 }
@@ -275,7 +289,7 @@ const routes = {
     const pm = b.payment === 'vodafone' ? 'vodafone' : 'cash';
     const r = { id: id(), riderId: u.id, riderName: u.name, riderPhone: u.phone, from: b.from, to, fromText: b.fromText || '', toText: b.toText || '', km: +d.toFixed(1), vehicleType: vtype, fareBefore: base, discount, loyalty: loy, fare: f, payment: pm, status: 'requested', schedAt, share: id() + id(), driverId: null, created: Date.now() };
     if (loy) u.loyaltyRedeemed = (u.loyaltyRedeemed || 0) + 1;
-    db.rides[r.id] = r; save();
+    db.rides[r.id] = r; dispatchRec(r); save();
     const counts = { car: onlineOfType('car'), moto: onlineOfType('moto') };
     notifyRide(r, 'new'); armEscalation(r);
     send(res, 200, { ...r, online: counts, noCaptains: counts[vtype] === 0, otherType: vtype === 'car' ? 'moto' : 'car', otherOnline: counts[vtype === 'car' ? 'moto' : 'car'] });
@@ -288,7 +302,7 @@ const routes = {
     for (const x of Object.values(db.rides)) {
       if (x.status !== 'requested' || x.driverId) continue;
       const limit = x.schedAt ? Math.max(x.schedAt + 15 * 60000, x.created + 10 * 60000) : x.created + 10 * 60000;
-      if (now > limit) { x.status = 'cancelled'; x.cancelledBy = 'system'; x.cancelReason = 'مفيش كابتن متاح'; x.cancelAt = now; changed = true; }
+      if (now > limit) { x.status = 'cancelled'; x.cancelledBy = 'system'; x.cancelReason = 'مفيش كابتن متاح'; x.cancelAt = now; changed = true; const dX = dispatchFor(x.id); if (dX && dX.outcome === 'requested') { dX.outcome = 'expired'; dX.outcomeAt = now; } }
     }
     if (changed) save();
     const r = Object.values(db.rides).filter(x => (u.role === 'rider' ? x.riderId : x.driverId) === u.id && ['requested', 'accepted', 'arrived', 'started'].includes(x.status)).pop();
@@ -328,6 +342,18 @@ const routes = {
   'POST /api/push/off': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); db.push = db.push || {}; db.push[u.id] = []; save(); send(res, 200, { ok: true }); },
   'POST /api/push/test': async (req, res) => { const u = auth(req); if (!u || u.role !== 'driver') return send(res, 401, {}); const n = await pushToDriver(u, { title: 'إشعار تجربة من رايدو', body: 'لو الإشعار ده وصلك بصوت، يبقى كل حاجة شغالة', kind: 'test', tag: 'rydo-test', url: '/driver.html' }); send(res, 200, { sent: n }); },
   'GET /api/admin/pushlog': async (req, res) => { if (!keyOk(req)) return send(res, 401, {}); send(res, 200, { log: pushLog.slice(-25).reverse() }); },
+  'GET /api/admin/dispatch': async (req, res) => {
+    if (!keyOk(req)) return send(res, 401, {});
+    const q = new URL(req.url, 'http://x'), since = +(q.searchParams.get('since') || 0), limit = Math.min(500, +(q.searchParams.get('limit') || 300));
+    const recs = (db.dispatch || []).filter(x => x.t > since).slice(-limit);
+    const drv = Object.values(db.users).filter(u => u.role === 'driver' && u.approved && !u.rejected);
+    send(res, 200, {
+      count: recs.length, next: recs.length ? recs[recs.length - 1].t : since, records: recs,
+      onlineNow: drv.filter(u => u.online).map(u => ({ id: u.id, name: u.name, phone: u.phone, vehicleType: u.vehicleType, gate: gateOk(u), paused: paused(u), subs: ((db.push && db.push[u.id]) || []).length })),
+      gateBlockedNow: drv.filter(u => u.online && !gateOk(u)).map(u => ({ id: u.id, name: u.name, phone: u.phone, vehicleType: u.vehicleType, wallet: r05(u.wallet || 0), trialCredit: r05(u.trialCredit || 0), freeRides: u.freeRides || 0, subs: ((db.push && db.push[u.id]) || []).length })),
+      now: Date.now()
+    });
+  },
   'GET /api/captains/online': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, { car: onlineOfType('car'), moto: onlineOfType('moto') }); },
   'GET /api/notices': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); send(res, 200, db.notices.filter(n => (n.to === 'all' || n.to === u.role) && Date.now() - n.t < 86400e3).slice(-3).reverse()); },
   'POST /api/complaints': async (req, res) => { const u = auth(req); if (!u) return send(res, 401, {}); const b = await body(req); if (!String(b.text || '').trim()) return send(res, 400, { error: 'اكتب الشكوى' }); if (String(b.text).startsWith('طلب شحن محفظة') && db.complaints.some(c => c.userId === u.id && c.status === 'open' && String(c.text).startsWith('طلب شحن محفظة'))) return send(res, 409, { error: 'طلب الشحن متبعت بالفعل ومستني رد الإدارة' }); db.complaints.push({ id: id(), userId: u.id, name: u.name, phone: u.phone, role: u.role, rideId: b.rideId || '', text: String(b.text).slice(0, 500), status: 'open', t: Date.now() }); save(); send(res, 200, { ok: true }); },
@@ -405,11 +431,11 @@ async function action(req, res, url) {
     const u = auth(req); const r = db.rides[m[1]]; if (!u || !r) return send(res, 404, {});
     const a = m[2];
     if (a === 'cancel') { if (u.id !== r.riderId && u.id !== r.driverId) return send(res, 403, {}); if (['completed', 'cancelled'].includes(r.status)) return send(res, 409, {}); if (u.id === r.riderId && r.status !== 'requested') { const b = await body(req); r.cancelReason = String(b.reason || '').slice(0, 100); const rc = Object.values(db.rides).filter(x => x.riderId === u.id && x.status === 'cancelled' && x.cancelledBy === 'rider' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (rc >= 3) { u.blockedUntil = Date.now() + 36e5; } } else if (u.id === r.driverId) { const b = await body(req); r.cancelReason = String(b.reason || '').slice(0, 100); }
-      clearEscalation(r.id); r.cancelledBy = u.id === r.riderId ? 'rider' : 'driver'; r.cancelAt = Date.now(); r.status = 'cancelled'; if (u.id === r.driverId) { r.driverId = r.driverId; const dc = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'cancelled' && x.cancelledBy === 'driver' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (dc > 5) { u.pausedUntil = Date.now() + 36e5; u.online = false; } } }
-    else if (a === 'decline') { if (u.role !== 'driver') return send(res, 403, {}); r.declined = r.declined || []; if (!r.declined.includes(u.id)) r.declined.push(u.id); save(); return send(res, 200, { ok: true }); }
+      clearEscalation(r.id); r.cancelledBy = u.id === r.riderId ? 'rider' : 'driver'; r.cancelAt = Date.now(); r.status = 'cancelled'; { const dC = dispatchFor(r.id); if (dC && dC.outcome === 'requested') { dC.outcome = r.cancelledBy === 'rider' ? 'rider-cancelled' : 'driver-cancelled'; dC.outcomeAt = Date.now(); } } if (u.id === r.driverId) { r.driverId = r.driverId; const dc = Object.values(db.rides).filter(x => x.driverId === u.id && x.status === 'cancelled' && x.cancelledBy === 'driver' && Date.now() - (x.cancelAt || 0) < 36e5).length; if (dc > 5) { u.pausedUntil = Date.now() + 36e5; u.online = false; } } }
+    else if (a === 'decline') { if (u.role !== 'driver') return send(res, 403, {}); r.declined = r.declined || []; if (!r.declined.includes(u.id)) { r.declined.push(u.id); const dD = dispatchFor(r.id); if (dD) dD.declines = (dD.declines || 0) + 1; } save(); return send(res, 200, { ok: true }); }
     else {
       if (u.role !== 'driver' || !u.approved) return send(res, 403, { error: 'غير مسموح' });
-      if (a === 'accept') { clearEscalation(r.id); if (paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); if (!gateOk(u)) return send(res, 403, { error: gateMsg(u) }); r.status = 'accepted'; r.driverId = u.id; }
+      if (a === 'accept') { clearEscalation(r.id); if (paused(u)) return send(res, 403, { error: pauseMsg(u) }); if (r.status !== 'requested') return send(res, 409, { error: 'الرحلة اتاخدت' }); if (r.vehicleType !== u.vehicleType) return send(res, 403, { error: 'نوع المركبة مختلف' }); if (!gateOk(u)) return send(res, 403, { error: gateMsg(u) }); r.status = 'accepted'; r.driverId = u.id; const dA = dispatchFor(r.id); if (dA && dA.outcome === 'requested') { dA.outcome = 'accepted'; dA.outcomeAt = Date.now(); dA.acceptedBy = u.id; } }
       else if (r.driverId !== u.id) return send(res, 403, {});
       else if (a === 'arrived' && r.status === 'accepted') r.status = 'arrived';
       else if (a === 'start' && r.status === 'arrived') r.status = 'started';
