@@ -1,3 +1,5 @@
+// client error capture: last few errors go to the server so a real failure leaves a stack behind
+(function () { try { let n = 0; const send = o => { if (n++ > 12) return; try { fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ u: location.pathname, e: o }) }).catch(() => { }); } catch (e) { } }; window.addEventListener('error', ev => send({ m: ev.message || '', f: String(ev.filename || '').split('/').pop(), l: ev.lineno || 0, c: ev.colno || 0, s: ev.error && ev.error.stack ? String(ev.error.stack).slice(0, 600) : '' })); window.addEventListener('unhandledrejection', ev => send({ m: 'unhandledrejection', s: String((ev.reason && ev.reason.stack) || ev.reason || '').slice(0, 600) })); } catch (e) { } })();
 // Long-press on Android pops Google Lens / the search sheet over the buttons. Swallow it on the UI, leave form fields alone.
 document.addEventListener('contextmenu', e => { const t = e.target; if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return; e.preventDefault(); }, { passive: false });
 const $ = s => document.querySelector(s);
@@ -76,16 +78,24 @@ function glReady() {
 function mkMap(id) {
   const m = L.map(id).setView(FAYOUM, 13);
   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(m);
+  // the vector basemap needs a moment before it can be panned; until then a pan becomes a jump so nothing throws
+  let glOn = false;
+  const set0 = m.setView.bind(m), pan0 = m.panBy.bind(m);
+  m.setView = function (c, z, o) { try { return set0(c, z, o); } catch (e) { try { return set0(c, z, { animate: false }); } catch (e2) { return m; } } };
+  m.panBy = function (xy, o) { if (!glOn) { try { return set0(m.getCenter(), m.getZoom(), { animate: false }); } catch (e) { return m; } } try { return pan0(xy, o); } catch (e) { try { return set0(m.getCenter(), m.getZoom(), { animate: false }); } catch (e2) { return m; } } };
+  const release = () => { glOn = true; };
   cfgP.then(() => {
-    if (!MBX) return;
+    if (!MBX) return release();
     glReady().then(() => {
       try {
-        L.mapboxGL({ accessToken: MBX, style: 'mapbox://styles/mapbox/streets-v12', language: 'ar' }).addTo(m);
+        const layer = L.mapboxGL({ accessToken: MBX, style: 'mapbox://styles/mapbox/streets-v12', language: 'ar' }).addTo(m);
+        try { layer.getMapboxMap().on('load', release); } catch (e) { }
+        setTimeout(release, 4000);
         m.removeLayer(osm);
         if (m.attributionControl) m.attributionControl.addAttribution('© Mapbox © OpenStreetMap');
-      } catch (e) { }
-    }).catch(() => { });
-  });
+      } catch (e) { release(); }
+    }).catch(() => release());
+  }).catch(() => release());
   placeLabels(m);
   return m;
 }
