@@ -63,12 +63,37 @@ function placeLabels(m) {
   fetch('places.json').then(r => r.json()).then(a => { data = a; draw(); }).catch(() => { });
   m.on('moveend zoomend resize', () => { clearTimeout(timer); timer = setTimeout(draw, 140); });
 }
-function mkMap(id) { const m = L.map(id).setView(FAYOUM, 13); const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(m); cfgP.then(() => { if (MBX) { m.removeLayer(osm); L.tileLayer('https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=' + MBX, { tileSize: 512, zoomOffset: -1, maxZoom: 19, attribution: '© Mapbox © OpenStreetMap' }).addTo(m); } }); placeLabels(m); return m; }
+let glP = null;
+function glReady() {
+  if (glP) return glP;
+  const ld = s => new Promise((res, rej) => { const e = document.createElement('script'); e.src = s; e.async = true; e.onload = res; e.onerror = () => rej(new Error('cdn')); document.head.appendChild(e); });
+  glP = ld('https://unpkg.com/mapbox-gl@3.7.0/dist/mapbox-gl.js')
+    .then(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://unpkg.com/mapbox-gl@3.7.0/dist/mapbox-gl.css'; document.head.appendChild(l); return ld('https://unpkg.com/mapbox-gl-leaflet@0.0.16/leaflet-mapbox-gl.js'); })
+    .then(() => { try { mapboxgl.accessToken = MBX; mapboxgl.setRTLTextPlugin('https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-rtl-text/v0.3.0/mapbox-gl-rtl-text.js', true); } catch (e) { } return true; });
+  glP.catch(() => { glP = null; });
+  return glP;
+}
+function mkMap(id) {
+  const m = L.map(id).setView(FAYOUM, 13);
+  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(m);
+  cfgP.then(() => {
+    if (!MBX) return;
+    glReady().then(() => {
+      try {
+        L.mapboxGL({ accessToken: MBX, style: 'mapbox://styles/mapbox/streets-v12', language: 'ar' }).addTo(m);
+        m.removeLayer(osm);
+        if (m.attributionControl) m.attributionControl.addAttribution('© Mapbox © OpenStreetMap');
+      } catch (e) { }
+    }).catch(() => { });
+  });
+  placeLabels(m);
+  return m;
+}
 async function signup(extra) {
   const name = $('#name').value.trim(), phone = $('#phone').value.trim();
   const pass = ($('#pass') || {}).value || '', pass2 = ($('#pass2') || {}).value || '';
   if (!name || !/^01\d{9}$/.test(phone)) return alert('اكتب الاسم ورقم موبايل صحيح (01xxxxxxxxx)');
-  if (pass.trim().length < 6) return alert('الباسورد لازم ٦ حروف على الأقل');
+  if (pass.trim().length < 6) return alert('الباسورد لازم 6 حروف على الأقل');
   if (pass !== pass2) return alert('الباسوردين مش زي بعض');
   const body = { name, phone, role: ROLE, pass: pass.trim() }; if (extra) Object.assign(body, extra);
   const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -136,7 +161,7 @@ function showFirstPass(phone) { const s = $('#signin'), f = $('#firstpass'); if 
 async function saveFirstPass() {
   const f = $('#firstpass'), phone = (f && f.dataset.phone) || ($('#lphone') || {}).value || '';
   const a = ($('#fp1') || {}).value || '', b = ($('#fp2') || {}).value || '', m = $('#fpm');
-  if (a.trim().length < 6) return m.textContent = 'الباسورد لازم ٦ حروف على الأقل';
+  if (a.trim().length < 6) return m.textContent = 'الباسورد لازم 6 حروف على الأقل';
   if (a !== b) return m.textContent = 'الباسوردين مش زي بعض';
   let r, j;
   try { r = await fetch('/api/pass/set-first', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, pass: a.trim() }) }); j = await r.json().catch(() => ({})); }
@@ -146,7 +171,7 @@ async function saveFirstPass() {
 }
 async function saveMyPass() {
   const a = $('#np1').value.trim(), b = $('#np2').value.trim(), m = $('#npm');
-  if (a.length < 6) return m.textContent = 'الباسورد لازم ٦ حروف على الأقل';
+  if (a.length < 6) return m.textContent = 'الباسورد لازم 6 حروف على الأقل';
   if (a !== b) return m.textContent = 'الباسوردين مش زي بعض';
   let r, j;
   try { r = await fetch('/api/pass/set-self', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + TOKEN }, body: JSON.stringify({ pass: a }) }); j = await r.json().catch(() => ({})); }
