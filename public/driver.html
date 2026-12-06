@@ -280,7 +280,7 @@ async function rideRoute(target, keepView) {
   try {
     const a = pos || cur.from;
     if (MBTOK) {
-      const u = `https://api.mapbox.com/directions/v5/mapbox/driving/${a.lng},${a.lat};${target.lng},${target.lat}?geometries=geojson&overview=full&steps=true&access_token=${MBTOK}`;
+      const u = `https://api.mapbox.com/directions/v5/mapbox/driving-traffic/${a.lng},${a.lat};${target.lng},${target.lat}?geometries=geojson&overview=full&steps=true&language=ar&access_token=${MBTOK}`;
       const j = await (await fetch(u)).json();
       const rt = j.routes && j.routes[0];
       if (rt && rt.geometry && rt.geometry.coordinates) {
@@ -289,12 +289,42 @@ async function rideRoute(target, keepView) {
         if (!routeLine) routeLine = L.polyline(coords, { color: '#2f7d5f', weight: 6, opacity: 0.92 }).addTo(map);
         if (!keepView) { try { map.fitBounds(routeLine.getBounds(), { padding: [36, 36] }); } catch { } }
         curSteps = (rt.legs && rt.legs[0] && rt.legs[0].steps) || [];
+        const cum = [0];
+        for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + map.distance(coords[i - 1], coords[i]));
+        curRoute = { coords, cum, steps: curSteps, km: +(rt.distance / 1000).toFixed(1), min: Math.max(1, Math.round(rt.duration / 60)) };
+        lastRouteAt = Date.now(); lastRoutePos = pos ? { lat: pos.lat, lng: pos.lng } : null;
         return { km: +(rt.distance / 1000).toFixed(1), min: Math.max(1, Math.round(rt.duration / 60)) };
       }
     }
     const km = +(map.distance([a.lat, a.lng], [target.lat, target.lng]) / 1000).toFixed(1);
     return { km: km, min: Math.max(1, Math.round(km * 2.2)) };
   } catch { return null; }
+}
+// the one instruction he needs now: the next turn, and how far he still has to go to reach it
+function nextTurn() {
+  if (!curRoute || !pos || !curRoute.steps || !curRoute.steps.length) return null;
+  try {
+    const { coords, cum, steps } = curRoute;
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < coords.length; i++) { const d = map.distance([pos.lat, pos.lng], coords[i]); if (d < bd) { bd = d; best = i; } }
+    const along = cum[best] || 0;
+    let acc = 0;
+    for (let i = 0; i < steps.length; i++) {
+      const len = steps[i].distance || 0;
+      if (along <= acc + len) {
+        const remain = Math.max(0, acc + len - along);
+        const nxt = steps[i + 1] || steps[i];
+        const txt = (nxt.maneuver && (nxt.maneuver.instruction || nxt.maneuver.type)) || nxt.name || '';
+        return { txt: String(txt).trim(), remain };
+      }
+      acc += len;
+    }
+  } catch (e) { }
+  return null;
+}
+function offRoute() {
+  if (!curRoute || !pos) return false;
+  try { let bd = Infinity; for (const c of curRoute.coords) { const d = map.distance([pos.lat, pos.lng], c); if (d < bd) bd = d; if (bd < 60) break; } return bd > 120; } catch (e) { return false; }
 }
 async function renderRideScreen(p) {
   document.body.classList.add('riding');
@@ -311,11 +341,13 @@ async function renderRideScreen(p) {
   const first = targetKey !== key;
   if (first) { targetKey = key; saidStep = -1; saidRemind = -1; lastEta = null; lastRouteAt = 0; lastRoutePos = null; }
   let eta = lastEta;
-  if (!eta) { eta = await rideRoute(target, !first); lastEta = eta; }
+  const moved = pos && lastRoutePos ? map.distance([pos.lat, pos.lng], [lastRoutePos.lat, lastRoutePos.lng]) : 0;
+  if (!eta || offRoute() || (lastRouteAt && Date.now() - lastRouteAt > 90000 && moved > 150)) { eta = await rideRoute(target, !first); lastEta = eta; }
   const gUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
   const etaTxt = eta ? `<span class="badge" id="etabadge" style="background:#256a50;color:#fff">${eta.km} كم • ~${eta.min===1?'دقيقة':eta.min===2?'دقيقتين':eta.min<=10?eta.min+' دقايق':eta.min+' دقيقة'}</span>` : '';
   p.innerHTML = `<div class="card" id="navcard" style="border:2px solid #2f7d5f">
       <div style="font-weight:800;font-size:17px">${head}</div>
+      ${(() => { const nt = nextTurn(); if (!nt || !nt.txt) return ''; const d = nt.remain >= 1000 ? (nt.remain / 1000).toFixed(1) + ' كم' : Math.round(nt.remain / 10) * 10 + ' متر'; return `<div style="font-size:23px;font-weight:900;line-height:1.3;margin-top:10px">${nt.txt}</div><div style="font-size:16px;font-weight:800;color:#2f7d5f;margin-top:2px">بعد ${d}</div>`; })()}
       <div style="margin-top:6px">${etaTxt} ${cur.sos ? '<span class="badge" style="background:#c0392b;color:#fff">راكب بعت SOS</span>' : ''}</div>
       <div class="hint" style="margin-top:6px">${toRider ? 'الوجهة: مكان الراكب' : 'الوجهة: ' + (cur.toText || 'مكان نزول الراكب')}</div>
       ${next ? `<button onclick="act('${next[0]}')">${next[1]}</button>` : ''}
